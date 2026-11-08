@@ -1,16 +1,16 @@
 # ClampEase – Smart Wheel Clamp Management System
 
-ClampEase is a university Integrated Design Project that aims to improve the management and monitoring of vehicle wheel clamps. The proposed system combines an ESP32-based monitoring unit, an online management portal, QR-code access for drivers, payment-status recording, and Telegram notifications for tamper events.
+ClampEase is a university Integrated Design Project that aims to improve the management and monitoring of vehicle wheel clamps. The proposed system combines an ESP32-based monitoring unit, an online management portal, QR-code access for drivers, payment-status recording and Telegram notifications for tamper events.
 
 > **Project status:** Under development. This repository is being prepared for the ClampEase prototype. Features described as planned or proposed are not yet confirmed as fully implemented.
 
 ## Project Overview
 
-Traditional wheel-clamp processes can involve manual record keeping and limited ways to monitor a clamp after deployment. ClampEase is intended to provide officers with a centralised way to record clamp and vehicle details, monitor tampering, and verify fine-payment status.
+Traditional wheel-clamp processes can involve manual record keeping and limited ways to monitor a clamp after deployment. ClampEase is intended to provide officers with a centralised way to record clamp and vehicle details, monitor tampering and verify fine-payment status.
 
 The project has two main user interfaces:
 
-- **Officer/Admin Portal** – for authorised officers to register clamp deployments, enter vehicle and fine details, review payment status, view tamper alerts, and confirm that a clamp can be manually removed.
+- **Officer/Admin Portal** – for authorised officers to register clamp deployments, enter vehicle and fine details, review payment status, view tamper alerts and confirm that a clamp can be manually removed.
 - **Driver Payment Portal** – reached through the QR code associated with a clamp/payment session. It is intended to let a driver view the relevant fine information and complete the configured payment process.
 
 ## How the System Is Intended to Work
@@ -42,7 +42,7 @@ The latest proposed operation flow is:
 
 - ESP32-based control and sensor monitoring.
 - NFC-card access for the switch-box operation.
-- LOCK, UNLOCK, and Wake-Up push buttons.
+- LOCK, UNLOCK and Wake-Up push buttons.
 - Vibration/tamper monitoring using a vibration sensor.
 - Tamper-wire monitoring to detect a suspected cut or open circuit.
 - Buzzer alert and status LEDs.
@@ -100,9 +100,9 @@ The intended system is divided into three parts:
 
 1. **ESP32 device:** Reads the hardware inputs and sensors, controls local indicators and the buzzer, and communicates with the backend through an Internet connection.
 2. **Web application:** Provides the driver-facing payment flow and the protected officer/admin portal.
-3. **Backend services:** Stores clamp, vehicle, payment, and alert records; verifies payment status; and handles authorised notifications.
+3. **Backend services:** Stores clamp, vehicle, payment and alert records; verifies payment status; and handles authorised notifications.
 
-Sensitive credentials must be stored in the appropriate server-side environment or device configuration. Do not commit API keys, service-role keys, bot tokens, passwords, or private payment credentials to this repository.
+Sensitive credentials must be stored in the appropriate server-side environment or device configuration. Do not commit API keys, service-role keys, bot tokens, passwords or private payment credentials to this repository.
 
 ## Development Status
 
