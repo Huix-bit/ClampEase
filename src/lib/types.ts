@@ -1,0 +1,203 @@
+export const CLAMP_STATUSES = ["AVAILABLE", "LOCKED", "PAID_AWAITING_REMOVAL", "RELEASED"] as const;
+export const PAYMENT_STATUSES = ["PENDING", "PAID", "FAILED", "EXPIRED"] as const;
+export const ALERT_TYPES = ["VIBRATION_DETECTED", "SUSPECTED_VANDALISM", "TAMPER_WIRE_DISCONNECTED"] as const;
+export const ALERT_STATUSES = ["OPEN", "ACKNOWLEDGED"] as const;
+export const ALERT_SOURCES = ["HARDWARE", "SAMPLE"] as const;
+export const PAYMENT_METHODS = ["SIMULATED", "FPX", "DUITNOW_QR", "CARD"] as const;
+export const STAFF_ROLES = ["ADMIN", "OFFICER"] as const;
+
+export type ClampStatus = (typeof CLAMP_STATUSES)[number];
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+export type AlertType = (typeof ALERT_TYPES)[number];
+export type AlertStatus = (typeof ALERT_STATUSES)[number];
+export type AlertSource = (typeof ALERT_SOURCES)[number];
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+export type StaffRole = (typeof STAFF_ROLES)[number];
+
+export interface Profile {
+  id: string;
+  fullName: string;
+  email: string;
+  role: StaffRole;
+  passwordHash?: string;
+  notifyTelegram: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Clamp {
+  id: string;
+  clampCode: string;
+  status: ClampStatus;
+  deviceId: string | null;
+  releasedBy: string | null;
+  releasedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VehicleRecord {
+  id: string;
+  clampId: string;
+  vehicleRegistration: string;
+  vehicleRegistrationNormalized: string;
+  vehicleDetails: string;
+  fineDescription: string;
+  fineAmount: number;
+  deploymentDate: string;
+  officerId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Payment {
+  id: string;
+  clampId: string;
+  vehicleRecordId: string;
+  paymentReference: string;
+  sessionTokenHash: string;
+  tokenCiphertext: string;
+  receiptNumber: string | null;
+  receiptTokenHash: string | null;
+  receiptTokenCiphertext: string | null;
+  amount: number;
+  paymentStatus: PaymentStatus;
+  paymentMethod: PaymentMethod | null;
+  payerName: string | null;
+  payerPhone: string | null;
+  payerEmail: string | null;
+  simulated: boolean;
+  failedAttempts: number;
+  lockedUntil: string | null;
+  /**
+   * Escalation level for repeated failed driver verification. Mirrors
+   * `payments.verification_lock_level`; absent on records created before it
+   * existed and treated as 0.
+   */
+  verificationLockLevel?: number;
+  expiresAt: string;
+  paidAt: string | null;
+  createdAt: string;
+}
+
+export interface TamperAlert {
+  id: string;
+  clampId: string;
+  alertType: AlertType;
+  description: string;
+  alertStatus: AlertStatus;
+  source: AlertSource;
+  telegramNotified: boolean;
+  telegramError: string | null;
+  detectedAt: string;
+  acknowledgedBy: string | null;
+  acknowledgedAt: string | null;
+}
+
+export interface ActivityLog {
+  id: string;
+  userId: string | null;
+  clampId: string | null;
+  action: string;
+  description: string;
+  createdAt: string;
+}
+
+export interface SystemSettings {
+  telegramNotificationsEnabled: boolean;
+}
+
+export interface DatabaseShape {
+  profiles: Profile[];
+  clamps: Clamp[];
+  vehicleRecords: VehicleRecord[];
+  payments: Payment[];
+  tamperAlerts: TamperAlert[];
+  activityLogs: ActivityLog[];
+  settings: SystemSettings;
+}
+
+export type PublicOfficer = Omit<Profile, "passwordHash">;
+
+export interface ActionState {
+  error?: string;
+}
+
+export interface ClampRow {
+  id: string;
+  clampCode: string;
+  status: ClampStatus;
+  vehicleRegistration: string | null;
+  fineAmount: number | null;
+  deploymentDate: string | null;
+  officerName: string | null;
+  paymentStatus: PaymentStatus | null;
+}
+
+export interface VehicleRow {
+  id: string;
+  vehicleRegistration: string;
+  vehicleDetails: string;
+  clampId: string;
+  clampCode: string;
+  fineDescription: string;
+  fineAmount: number;
+  deploymentDate: string;
+  paymentStatus: PaymentStatus | null;
+  clampStatus: ClampStatus;
+}
+
+export interface PaymentRow {
+  id: string;
+  paymentReference: string;
+  clampId: string;
+  clampCode: string;
+  vehicleRegistration: string;
+  amount: number;
+  paymentMethod: PaymentMethod | null;
+  paymentStatus: PaymentStatus;
+  paidAt: string | null;
+  simulated: boolean;
+  createdAt: string;
+}
+
+export interface AlertRow {
+  id: string;
+  clampId: string;
+  clampCode: string;
+  alertType: AlertType;
+  description: string;
+  detectedAt: string;
+  alertStatus: AlertStatus;
+  source: AlertSource;
+}
+
+export interface ActivityRow {
+  id: string;
+  userName: string;
+  action: string;
+  description: string;
+  createdAt: string;
+  clampCode: string | null;
+}
+
+export interface ReceiptView {
+  receiptNumber: string;
+  paymentReference: string;
+  clampCode: string;
+  vehicleRegistration: string;
+  fineDescription: string;
+  fineAmount: number;
+  paymentMethodLabel: string;
+  paidAt: string;
+  paymentStatus: "PAID";
+  simulated: boolean;
+  payerName: string | null;
+}
+
+export interface PageResult<T> {
+  rows: T[];
+  page: number;
+  pages: number;
+  total: number;
+}

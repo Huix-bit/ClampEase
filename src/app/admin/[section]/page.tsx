@@ -1,0 +1,102 @@
+import { notFound } from "next/navigation";
+import Link from "next/link";
+import { AlertTriangle, Check, Search } from "lucide-react";
+import { requireOfficer } from "@/lib/auth";
+import { logoutAction } from "@/lib/actions/auth";
+import { activityDirectory, alertDirectory, clampDirectory, paymentDirectory, releaseDirectory, settingsSnapshot, vehicleDirectory } from "@/lib/queries";
+import { formatDate, formatDateTime, formatRM } from "@/lib/format";
+import { alertTypeLabel } from "@/lib/labels";
+import { acknowledgeAlertAction, confirmPhysicalRemovalAction } from "@/lib/actions/operations";
+import AdminNavigation from "../AdminNavigation";
+
+const titles: Record<string, string> = {
+  clamps: "Clamp management",
+  vehicles: "Vehicle management",
+  payments: "Payment management",
+  alerts: "Tamper alerts",
+  release: "Clamp release",
+  activity: "Activity logs",
+  settings: "Settings",
+};
+
+function SearchForm({ section, value, status, sort }: { section: string; value: string; status?: string; sort?: string }) {
+  return (
+    <form className={`directory-search${section === "clamps" ? " clamp-search" : ""}`} action={`/admin/${section}`}>
+      <label className="visually-hidden" htmlFor="directory-query">Search records</label>
+      <input id="directory-query" type="search" name="q" defaultValue={value} placeholder="Search records" />
+      {section === "clamps" && <>
+        <label className="visually-hidden" htmlFor="clamp-status">Filter clamp status</label>
+        <select id="clamp-status" name="status" defaultValue={status || "ALL"}>
+          <option value="ALL">All statuses</option>
+          <option value="AVAILABLE">Available</option>
+          <option value="LOCKED">Locked</option>
+          <option value="PAID_AWAITING_REMOVAL">Awaiting removal</option>
+          <option value="RELEASED">Released</option>
+        </select>
+        <label className="visually-hidden" htmlFor="clamp-sort">Sort clamps</label>
+        <select id="clamp-sort" name="sort" defaultValue={sort || "deployed_desc"}>
+          <option value="deployed_desc">Newest deployment</option>
+          <option value="deployed_asc">Oldest deployment</option>
+          <option value="code_asc">Clamp ID</option>
+          <option value="amount_desc">Fine amount</option>
+        </select>
+      </>}
+      <button type="submit" aria-label="Search"><Search size={16} /></button>
+    </form>
+  );
+}
+
+function EmptyTable({ columns, message = "No records found." }: { columns: string[]; message?: string }) {
+  return <div className="table-scroll"><table className="data-table"><thead><tr>{columns.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody><tr><td colSpan={columns.length} className="table-empty">{message}</td></tr></tbody></table></div>;
+}
+
+export default async function AdminSectionPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ section: string }>;
+  searchParams: Promise<{ q?: string; status?: string; sort?: string; page?: string }>;
+}) {
+  const [{ section }, query, officer] = await Promise.all([params, searchParams, requireOfficer()]);
+  const title = titles[section];
+  if (!title) notFound();
+  const q = query.q?.trim() || "";
+
+  let content;
+  if (section === "clamps") {
+    const result = await clampDirectory({ q, status: query.status, sort: query.sort, page: query.page });
+    content = result.rows.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Clamp ID</th><th>Status</th><th>Vehicle</th><th>Fine</th><th>Payment</th><th>Officer</th></tr></thead><tbody>{result.rows.map((row) => <tr key={row.id}><td><Link className="record-link" href={`/admin/clamps/${row.id}`}>{row.clampCode}</Link></td><td><span className="status-pill">{row.status.replaceAll("_", " ")}</span></td><td>{row.vehicleRegistration || "—"}</td><td>{row.fineAmount === null ? "—" : formatRM(row.fineAmount)}</td><td>{row.paymentStatus || "—"}</td><td>{row.officerName || "—"}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Clamp ID", "Status", "Vehicle", "Fine", "Payment", "Officer"]} />;
+  } else if (section === "vehicles") {
+    const result = await vehicleDirectory({ q, status: query.status, page: query.page });
+    content = result.rows.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Registration</th><th>Vehicle</th><th>Clamp</th><th>Fine description</th><th>Amount</th><th>Deployment</th><th>Status</th></tr></thead><tbody>{result.rows.map((row) => <tr key={row.id}><td><Link className="record-link" href={`/admin/vehicles/${row.id}`}>{row.vehicleRegistration}</Link></td><td>{row.vehicleDetails || "—"}</td><td>{row.clampCode}</td><td>{row.fineDescription}</td><td>{formatRM(row.fineAmount)}</td><td>{formatDate(row.deploymentDate)}</td><td>{row.paymentStatus || row.clampStatus}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Registration", "Vehicle", "Clamp", "Fine description", "Amount", "Deployment", "Status"]} />;
+  } else if (section === "payments") {
+    const result = await paymentDirectory({ q, status: query.status, page: query.page });
+    content = result.rows.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Reference</th><th>Clamp</th><th>Registration</th><th>Amount</th><th>Method</th><th>Status</th><th>Payment date</th></tr></thead><tbody>{result.rows.map((row) => <tr key={row.id}><td>{row.paymentReference}</td><td>{row.clampCode}</td><td>{row.vehicleRegistration}</td><td>{formatRM(row.amount)}</td><td>{row.simulated ? "Simulated" : row.paymentMethod || "—"}</td><td>{row.paymentStatus}</td><td>{formatDateTime(row.paidAt || row.createdAt)}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Reference", "Clamp", "Registration", "Amount", "Method", "Status", "Payment date"]} />;
+  } else if (section === "alerts") {
+    const result = await alertDirectory({ q, status: query.status, page: query.page });
+    content = result.rows.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Detected</th><th>Clamp</th><th>Alert</th><th>Description</th><th>Source</th><th>Status</th><th>Action</th></tr></thead><tbody>{result.rows.map((row) => <tr key={row.id}><td>{formatDateTime(row.detectedAt)}</td><td>{row.clampCode}</td><td>{alertTypeLabel(row.alertType)}</td><td>{row.description}</td><td>{row.source === "SAMPLE" ? "Sample" : "Hardware"}</td><td>{row.alertStatus}</td><td>{row.alertStatus === "OPEN" ? <form action={acknowledgeAlertAction.bind(null, row.id)}><button className="small-action" type="submit">Acknowledge</button></form> : <span>{"—"}</span>}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Detected", "Clamp", "Alert", "Description", "Source", "Status", "Action"]} />;
+  } else if (section === "release") {
+    const result = await releaseDirectory({ q, status: "PAID_AWAITING_REMOVAL", page: query.page });
+    content = <>
+      <div className="manual-release-warning"><AlertTriangle size={17} /><span>Payment never unlocks the clamp. Manually unlock and remove it first; this action only records the completed physical removal.</span></div>
+      {result.rows.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Clamp</th><th>Registration</th><th>Amount paid</th><th>Deployment date</th><th>Action</th></tr></thead><tbody>{result.rows.map((row) => <tr key={row.id}><td>{row.clampCode}</td><td>{row.vehicleRegistration}</td><td>{formatRM(row.fineAmount)}</td><td>{row.deploymentDate ? formatDate(row.deploymentDate) : "—"}</td><td>{officer.role === "OFFICER" ? <form action={confirmPhysicalRemovalAction.bind(null, row.id)} className="removal-form"><label><input type="checkbox" name="physicallyRemoved" value="yes" required /> Physically removed</label><button className="small-action" type="submit">Record removal</button></form> : <span>Officer confirmation required</span>}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Clamp", "Registration", "Amount paid", "Deployment date", "Action"]} message="No clamps are awaiting physical removal." />}
+    </>;
+  } else if (section === "activity") {
+    const result = await activityDirectory({ q, action: query.status, page: query.page });
+    content = result.rows.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Time</th><th>Officer</th><th>Action</th><th>Clamp</th><th>Description</th></tr></thead><tbody>{result.rows.map((row, index) => <tr key={`${row.createdAt}-${index}`}><td>{formatDateTime(row.createdAt)}</td><td>{row.userName}</td><td>{row.action.replaceAll("_", " ")}</td><td>{row.clampCode || "—"}</td><td>{row.description}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Time", "Officer", "Action", "Clamp", "Description"]} />;
+  } else {
+    const snapshot = await settingsSnapshot(officer.id);
+    content = <section className="settings-panel"><h2>Account</h2><dl><div><dt>Name</dt><dd>{snapshot.profile?.fullName || "—"}</dd></div><div><dt>Email</dt><dd>{snapshot.profile?.email || "—"}</dd></div><div><dt>Role</dt><dd>{snapshot.profile?.role || "—"}</dd></div><div><dt>Data connection</dt><dd>{snapshot.mode === "local" ? "Local demo database" : "Supabase"}</dd></div><div><dt>Telegram notifications</dt><dd>{snapshot.telegramNotificationsEnabled ? "Enabled in settings" : "Disabled"}</dd></div></dl><p>External services remain inactive until valid server-side configuration is provided.</p></section>;
+  }
+
+  return (
+    <main className="admin-page">
+      <header className="admin-header"><Link className="brand" href="/admin/dashboard"><span className="brand-mark"><Check size={19} /></span>ClampEase</Link><div className="admin-user"><span>{officer.fullName}</span><span className="admin-role">{officer.role}</span><form action={logoutAction}><button type="submit" aria-label="Sign out">Sign out</button></form></div></header>
+      <AdminNavigation active={section} />
+      <div className="admin-main">
+        <div className="admin-title-row directory-title-row"><div><p className="eyebrow">Operations</p><h1>{title}</h1></div><div className="directory-controls">{section === "clamps" && <Link className="action-link" href="/admin/clamps/new">Register clamp</Link>}{section !== "settings" && <SearchForm section={section} value={q} status={query.status} sort={query.sort} />}</div></div>
+        <section className="admin-section directory-section">{content}</section>
+      </div>
+    </main>
+  );
+}

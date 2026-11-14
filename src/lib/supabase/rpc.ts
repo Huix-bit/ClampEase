@@ -1,0 +1,122 @@
+import "server-only";
+
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+
+const MIGRATION_011_RPCS = new Set([
+  "create_clamp_deployment",
+  "update_clamp_deployment",
+  "reissue_driver_session",
+  "settle_simulated_payment_dev_only",
+  "driver_session_identity",
+  "driver_session_status",
+  "verify_driver_session_for_app",
+  "driver_session_context",
+  "driver_receipt_ciphertext",
+  "clamp_driver_session_ciphertext",
+  "admin_payment_receipt_ciphertext",
+  "acknowledge_tamper_alert",
+]);
+
+export class SupabaseRpcUnavailableError extends Error {
+  readonly userMessage: string;
+
+  constructor(name: string, code?: string, detail?: string) {
+    const migration = MIGRATION_011_RPCS.has(name) ? " Migration 011 is required for this workflow." : "";
+    super(`Supabase RPC "${name}" is unavailable.${migration}${detail ? ` ${detail}` : ""}`);
+    this.name = "SupabaseRpcUnavailableError";
+    this.userMessage = migration
+      ? `This Supabase workflow is unavailable because Migration 011 has not been applied. No local data was used.`
+      : `The required Supabase database function "${name}" is unavailable (database error ${code || "unknown"}). No local data was used.`;
+  }
+}
+
+export function isMissingSupabaseRpc(error: unknown): error is SupabaseRpcUnavailableError {
+  return error instanceof SupabaseRpcUnavailableError;
+}
+
+const KNOWN_SAFE_MESSAGES = new Set([
+  "Physical LOCK can only be recorded for an AVAILABLE clamp",
+  "An unpaid deployment is required before recording physical LOCK",
+  "Physical removal can only be recorded for a paid clamp awaiting removal",
+  "A verified paid deployment is required before removal confirmation",
+  "This deployment can no longer be edited",
+  "A deployment officer is required",
+  "Only an administrator may assign another officer",
+  "Officer profile is missing, inactive, or not provisioned",
+  "Deployment details are invalid",
+  "Replacement QR session details are invalid",
+  "Session token input is invalid",
+  "There is no unpaid session to reissue",
+  "Payment session is invalid",
+  "Payment session cannot be settled",
+  "Payer details are invalid",
+  "Vehicle verification required",
+  "Development payment simulation is disabled for this database",
+  "Open alert was not found",
+  "Clamp record was not found",
+  "Vehicle deployment record was not found",
+  "Payment record was not found",
+  "Officer authentication required",
+  "Administrator authentication required",
+  "Staff authentication required",
+  "Only a physically released clamp can be marked AVAILABLE",
+  "Only a physically released clamp can be redeployed",
+]);
+
+function sanitizeDatabaseError(name: string, code?: string, rawMessage?: string): string {
+  const trimmed = rawMessage?.trim() || "";
+  if (KNOWN_SAFE_MESSAGES.has(trimmed)) {
+    return trimmed;
+  }
+  if (code === "23505") {
+    if (name.includes("clamp")) return "A clamp with this Clamp ID already exists.";
+    return "A record with these details already exists.";
+  }
+  if (code === "42501") {
+    return "You do not have permission to perform this database action.";
+  }
+  if (code === "23503") {
+    return "The referenced officer profile or clamp record was not found.";
+  }
+  if (code === "23514") {
+    return "The submitted details do not meet validation requirements.";
+  }
+  return "The database operation could not be completed. Please verify the input and try again.";
+}
+
+export class SupabaseDatabaseError extends Error {
+  readonly code?: string;
+  readonly userMessage: string;
+
+  constructor(name: string, code?: string, rawMessage?: string) {
+    super(`Supabase RPC "${name}" failed (${code || "unknown"}): ${rawMessage || "unknown"}`);
+    this.name = "SupabaseDatabaseError";
+    this.code = code;
+    this.userMessage = sanitizeDatabaseError(name, code, rawMessage);
+  }
+}
+
+export function isSupabaseDatabaseError(error: unknown): error is SupabaseDatabaseError {
+  return error instanceof SupabaseDatabaseError;
+}
+
+export async function callStaffRpc<T = unknown>(
+  name: string,
+  args?: Record<string, unknown>,
+  mode: "read-only" | "write" = "read-only",
+) {
+  const client = await createSupabaseServerClient(mode);
+  if (!client) throw new Error("Supabase is not configured.");
+  const { data, error } = await (args !== undefined ? client.rpc(name, args) : client.rpc(name));
+  if (error) {
+    if (
+      error.code === "PGRST202" ||
+      error.code === "42883" ||
+      (typeof error.message === "string" && error.message.includes("Could not find the function"))
+    ) {
+      throw new SupabaseRpcUnavailableError(name, error.code, error.message);
+    }
+    throw new SupabaseDatabaseError(name, error.code, error.message);
+  }
+  return data as T;
+}
