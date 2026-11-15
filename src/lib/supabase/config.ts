@@ -99,6 +99,22 @@ export function supabaseAuthMode(): AuthMode {
   return configured ? AUTH_MODE_SUPABASE : AUTH_MODE_LOCAL;
 }
 
+/**
+ * Flags for every Supabase session cookie written by the server clients.
+ *
+ * HttpOnly is safe because the app has no browser Supabase client: sessions are
+ * read and refreshed only in middleware, Server Components and Server Actions.
+ * Secure is production-only so `http://localhost` development keeps working.
+ */
+export function supabaseSessionCookieOptions() {
+  return {
+    path: "/",
+    sameSite: "lax" as const,
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+  };
+}
+
 export function isSupabaseAuthConfigured() {
   return supabaseAuthMode() === AUTH_MODE_SUPABASE;
 }

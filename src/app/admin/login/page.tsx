@@ -1,16 +1,35 @@
 import Link from "next/link";
 import { LockKeyhole, ShieldCheck } from "lucide-react";
-import { safeAdminNext, STAFF_DENIED_PARAM } from "@/lib/supabase/staff-access";
+import { isSupabaseAuthConfigured } from "@/lib/supabase/config";
+import {
+  ADMIN_SIGNUP_PATH,
+  AUTH_LINK_PARAM,
+  PASSWORD_SET_PARAM,
+  safeAdminNext,
+  SIGNUP_PARAM,
+  STAFF_DENIED_PARAM,
+} from "@/lib/supabase/staff-access";
 import LoginForm from "./LoginForm";
 
 export default async function AdminLoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string; [STAFF_DENIED_PARAM]?: string }>;
+  searchParams: Promise<{
+    next?: string;
+    [STAFF_DENIED_PARAM]?: string;
+    [AUTH_LINK_PARAM]?: string;
+    [PASSWORD_SET_PARAM]?: string;
+    [SIGNUP_PARAM]?: string;
+  }>;
 }) {
-  const { next, denied } = await searchParams;
-  const nextPath = safeAdminNext(next);
-  const showDeniedNotice = denied === "staff";
+  const params = await searchParams;
+  const nextPath = safeAdminNext(params.next);
+  const showDeniedNotice = params[STAFF_DENIED_PARAM] === "staff";
+  const showInvalidLinkNotice = params[AUTH_LINK_PARAM] === "invalid";
+  const showPasswordSetNotice = params[PASSWORD_SET_PARAM] === "set";
+  const showSignOutFailedNotice = params[PASSWORD_SET_PARAM] === "signout-failed";
+  const signUpState = params[SIGNUP_PARAM];
+  const signUpAvailable = isSupabaseAuthConfigured();
 
   return (
     <main className="login-page">
@@ -28,7 +47,37 @@ export default async function AdminLoginPage({
             That account is not authorised for the officer portal. Sign in with a provisioned staff account.
           </p>
         )}
+        {showInvalidLinkNotice && (
+          <p className="form-error" role="status">
+            That invitation or password link is invalid or has expired. Ask an administrator for a new one.
+          </p>
+        )}
+        {showPasswordSetNotice && (
+          <p className="login-copy" role="status">Your password has been saved. Sign in with your new password.</p>
+        )}
+        {showSignOutFailedNotice && (
+          <p className="form-error" role="status">
+            Your password was saved, but ClampEase could not confirm that every session for this account was signed out.
+            Ask an administrator to sign out the account&apos;s sessions before staff access is granted.
+          </p>
+        )}
+        {signUpState === "sent" && (
+          <p className="login-copy" role="status">
+            Check your email for a confirmation link. After you confirm, an administrator must approve your account before you can sign in.
+          </p>
+        )}
+        {signUpState === "confirmed" && (
+          <p className="login-copy" role="status">
+            Your email is confirmed. An administrator must approve your account before you can sign in.
+          </p>
+        )}
+        {signUpState === "failed" && (
+          <p className="form-error" role="status">
+            That confirmation link is invalid, has expired, or was opened in a different browser. Sign up again or contact an administrator.
+          </p>
+        )}
         <LoginForm nextPath={nextPath} />
+        {signUpAvailable && <Link className="back-link" href={ADMIN_SIGNUP_PATH}>New staff member? Create an account</Link>}
         <Link className="back-link" href="/">Back to ClampEase</Link>
       </section>
     </main>

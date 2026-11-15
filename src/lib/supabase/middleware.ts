@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { getSupabasePublicConfig } from "@/lib/supabase/config";
+import { getSupabasePublicConfig, supabaseSessionCookieOptions } from "@/lib/supabase/config";
 import { trustedRoleFromAppMetadata, type AdminSessionState } from "@/lib/supabase/staff-access";
 
 export type SessionRefreshResult = {
@@ -23,6 +23,7 @@ export async function refreshSupabaseSession(request: NextRequest): Promise<Sess
   if (!config) return { response, session: { kind: "anonymous" } };
 
   const supabase = createServerClient(config.url, config.publishableKey, {
+    cookieOptions: supabaseSessionCookieOptions(),
     cookies: {
       getAll() {
         return request.cookies.getAll();

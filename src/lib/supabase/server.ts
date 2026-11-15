@@ -2,7 +2,7 @@ import "server-only";
 
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
-import { getSupabasePublicConfig } from "@/lib/supabase/config";
+import { getSupabasePublicConfig, supabaseSessionCookieOptions } from "@/lib/supabase/config";
 
 /**
  * `read-only`  – safe inside Server Components, which cannot write cookies.
@@ -19,6 +19,7 @@ export async function createSupabaseServerClient(mode: SupabaseCookieMode = "rea
   const cookieStore = await cookies();
 
   return createServerClient(config.url, config.publishableKey, {
+    cookieOptions: supabaseSessionCookieOptions(),
     cookies: {
       getAll() {
         return cookieStore.getAll();

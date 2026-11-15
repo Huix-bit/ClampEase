@@ -10,8 +10,42 @@ export type StaffRole = (typeof STAFF_ROLES)[number];
  */
 
 export const ADMIN_LOGIN_PATH = "/admin/login";
+/** Public staff self sign-up. Creates an Auth user only; never a role or portal access. */
+export const ADMIN_SIGNUP_PATH = "/admin/signup";
+export const SIGNUP_PARAM = "signup";
 export const ADMIN_HOME_PATH = "/admin/dashboard";
 export const STAFF_DENIED_PARAM = "denied";
+
+/**
+ * Email-link flow (invitation acceptance and password recovery). These pages are
+ * deliberately outside `/admin/*`: an invited user has a valid Auth session but no
+ * trusted staff claim until provisioning, so the portal guard would bounce them.
+ * They never grant portal access; they only let the session owner set a password.
+ */
+export const AUTH_CONFIRM_PATH = "/auth/confirm";
+/** PKCE callback for the default "Confirm signup" email (`?code=`). */
+export const AUTH_CALLBACK_PATH = "/auth/callback";
+export const AUTH_SET_PASSWORD_PATH = "/auth/set-password";
+export const AUTH_LINK_PARAM = "link";
+export const PASSWORD_SET_PARAM = "password";
+
+export function isAuthFlowPath(pathname: string): boolean {
+  return pathname === "/auth" || pathname.startsWith("/auth/");
+}
+
+/** Only staff invitations and password recovery may be confirmed. */
+export type EmailLinkType = "invite" | "recovery";
+const EMAIL_LINK_TYPES: readonly EmailLinkType[] = ["invite", "recovery"];
+const TOKEN_HASH_PATTERN = /^[A-Za-z0-9_-]{16,256}$/;
+
+export type EmailLink = { tokenHash: string; type: EmailLinkType };
+
+/** Validates the emailed link parameters. Used by both the GET page and the POST action. */
+export function parseEmailLink(tokenHash: unknown, type: unknown): EmailLink | null {
+  if (typeof tokenHash !== "string" || !TOKEN_HASH_PATTERN.test(tokenHash)) return null;
+  const linkType = EMAIL_LINK_TYPES.find((candidate) => candidate === type);
+  return linkType ? { tokenHash, type: linkType } : null;
+}
 
 export type AdminSessionState =
   | { kind: "anonymous" }
@@ -47,7 +81,7 @@ export function safeAdminNext(value: unknown): string {
   if (!value.startsWith(`${ADMIN_HOME_PATH}`) && !value.startsWith("/admin/")) return DEFAULT_NEXT;
   if (value.startsWith("//")) return DEFAULT_NEXT;
   if (value.includes("\\") || value.includes("://")) return DEFAULT_NEXT;
-  if (value.startsWith(ADMIN_LOGIN_PATH)) return DEFAULT_NEXT;
+  if (value.startsWith(ADMIN_LOGIN_PATH) || value.startsWith(ADMIN_SIGNUP_PATH)) return DEFAULT_NEXT;
   return value;
 }
 
@@ -72,7 +106,8 @@ export function loginRedirectFor(pathname: string, reason?: "staff"): string {
  *   never into the portal, because their JWT carries no trusted staff claim
  */
 export function decideAdminRoute(pathname: string, session: AdminSessionState): AdminRouteDecision {
-  if (pathname === ADMIN_LOGIN_PATH) {
+  // The two public portal pages: open to anyone without a staff claim; staff go home.
+  if (pathname === ADMIN_LOGIN_PATH || pathname === ADMIN_SIGNUP_PATH) {
     return session.kind === "staff" ? { kind: "redirect", destination: ADMIN_HOME_PATH } : { kind: "allow" };
   }
 
