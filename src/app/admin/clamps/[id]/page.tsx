@@ -11,6 +11,7 @@ import AdminNavigation from "../../AdminNavigation";
 import DeploymentForm from "../DeploymentForm";
 import QrActions from "../QrActions";
 import PhysicalLockForm from "../PhysicalLockForm";
+import RedeployForm from "../RedeployForm";
 
 export default async function ClampDetailsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -59,6 +60,8 @@ export default async function ClampDetailsPage({ params }: { params: Promise<{ i
         </div>
 
         {detail.clamp.status === "AVAILABLE" && vehicle && payment && payment.status !== "PAID" && <section className="admin-section lock-section"><div className="section-heading"><div><h2>Confirm physical clamp lock</h2></div></div><p className="lock-context">Review the vehicle and deployment details above. Confirm only after the clamp has actually been attached and physically locked.</p><PhysicalLockForm clampId={detail.clamp.id} /></section>}
+
+        {detail.clamp.status === "RELEASED" && (officer.role === "ADMIN" || officer.role === "OFFICER") && <section className="admin-section lock-section"><div className="section-heading"><div><h2>Return clamp to service</h2></div></div><p className="lock-context">This clamp has been physically removed and released. Return it to service once it has been inspected and is ready for the next vehicle.</p><RedeployForm clampId={detail.clamp.id} /></section>}
 
         {canEdit && vehicle && <section className="admin-section form-section deployment-edit-section"><div className="section-heading"><div><h2>Edit deployment details</h2></div></div><DeploymentForm action={updateDeploymentAction.bind(null, detail.clamp.id)} initial={{ vehicleRegistration: vehicle.vehicleRegistration, vehicleDetails: vehicle.vehicleDetails, fineDescription: vehicle.fineDescription, fineAmount: payment?.amount ?? vehicle.fineAmount, deploymentDate: vehicle.deploymentDate, officerId: vehicle.officerId }} officers={officers} clampCode={detail.clamp.clampCode} editing /></section>}
 

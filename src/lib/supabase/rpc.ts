@@ -17,15 +17,24 @@ const MIGRATION_011_RPCS = new Set([
   "acknowledge_tamper_alert",
 ]);
 
+const MIGRATION_013_RPCS = new Set(["update_system_settings"]);
+
+function requiredMigration(name: string): string | null {
+  if (MIGRATION_011_RPCS.has(name)) return "011";
+  if (MIGRATION_013_RPCS.has(name)) return "013";
+  return null;
+}
+
 export class SupabaseRpcUnavailableError extends Error {
   readonly userMessage: string;
 
   constructor(name: string, code?: string, detail?: string) {
-    const migration = MIGRATION_011_RPCS.has(name) ? " Migration 011 is required for this workflow." : "";
-    super(`Supabase RPC "${name}" is unavailable.${migration}${detail ? ` ${detail}` : ""}`);
+    const migration = requiredMigration(name);
+    const note = migration ? ` Migration ${migration} is required for this workflow.` : "";
+    super(`Supabase RPC "${name}" is unavailable.${note}${detail ? ` ${detail}` : ""}`);
     this.name = "SupabaseRpcUnavailableError";
     this.userMessage = migration
-      ? `This Supabase workflow is unavailable because Migration 011 has not been applied. No local data was used.`
+      ? `This Supabase workflow is unavailable because Migration ${migration} has not been applied. No local data was used.`
       : `The required Supabase database function "${name}" is unavailable (database error ${code || "unknown"}). No local data was used.`;
   }
 }
@@ -61,6 +70,8 @@ const KNOWN_SAFE_MESSAGES = new Set([
   "Staff authentication required",
   "Only a physically released clamp can be marked AVAILABLE",
   "Only a physically released clamp can be redeployed",
+  "Telegram notification setting is required",
+  "System settings were not found",
 ]);
 
 function sanitizeDatabaseError(name: string, code?: string, rawMessage?: string): string {

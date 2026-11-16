@@ -369,6 +369,22 @@ export function markAvailable(db: DatabaseShape, clampId: string, actorId: strin
   );
 }
 
+/** Local-mode counterpart of the Migration 013 `update_system_settings` RPC. */
+export function updateSystemSettings(db: DatabaseShape, actorId: string, telegramNotificationsEnabled: boolean, now = new Date()) {
+  if (db.settings.telegramNotificationsEnabled === telegramNotificationsEnabled) return;
+  db.settings.telegramNotificationsEnabled = telegramNotificationsEnabled;
+  addLog(
+    db,
+    actorId,
+    null,
+    "SETTINGS_UPDATED",
+    telegramNotificationsEnabled
+      ? "Administrator enabled Telegram tamper notifications."
+      : "Administrator disabled Telegram tamper notifications.",
+    now,
+  );
+}
+
 export function confirmRemoval(db: DatabaseShape, clampId: string, actorId: string, now = new Date()) {
   const clamp = db.clamps.find((item) => item.id === clampId);
   if (!clamp) throw new OpError("Clamp record was not found.");

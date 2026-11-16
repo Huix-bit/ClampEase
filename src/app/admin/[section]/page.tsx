@@ -8,6 +8,7 @@ import { formatDate, formatDateTime, formatRM } from "@/lib/format";
 import { alertTypeLabel } from "@/lib/labels";
 import { acknowledgeAlertAction, confirmPhysicalRemovalAction } from "@/lib/actions/operations";
 import AdminNavigation from "../AdminNavigation";
+import SettingsForm from "./SettingsForm";
 
 const titles: Record<string, string> = {
   clamps: "Clamp management",
@@ -86,7 +87,7 @@ export default async function AdminSectionPage({
     content = result.rows.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Time</th><th>Officer</th><th>Action</th><th>Clamp</th><th>Description</th></tr></thead><tbody>{result.rows.map((row, index) => <tr key={`${row.createdAt}-${index}`}><td>{formatDateTime(row.createdAt)}</td><td>{row.userName}</td><td>{row.action.replaceAll("_", " ")}</td><td>{row.clampCode || "—"}</td><td>{row.description}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Time", "Officer", "Action", "Clamp", "Description"]} />;
   } else {
     const snapshot = await settingsSnapshot(officer.id);
-    content = <section className="settings-panel"><h2>Account</h2><dl><div><dt>Name</dt><dd>{snapshot.profile?.fullName || "—"}</dd></div><div><dt>Email</dt><dd>{snapshot.profile?.email || "—"}</dd></div><div><dt>Role</dt><dd>{snapshot.profile?.role || "—"}</dd></div><div><dt>Data connection</dt><dd>{snapshot.mode === "local" ? "Local demo database" : "Supabase"}</dd></div><div><dt>Telegram notifications</dt><dd>{snapshot.telegramNotificationsEnabled ? "Enabled in settings" : "Disabled"}</dd></div></dl><p>External services remain inactive until valid server-side configuration is provided.</p></section>;
+    content = <section className="settings-panel"><h2>Account</h2><dl><div><dt>Name</dt><dd>{snapshot.profile?.fullName || "—"}</dd></div><div><dt>Email</dt><dd>{snapshot.profile?.email || "—"}</dd></div><div><dt>Role</dt><dd>{snapshot.profile?.role || "—"}</dd></div><div><dt>Data connection</dt><dd>{snapshot.mode === "local" ? "Local demo database" : "Supabase"}</dd></div><div><dt>Telegram notifications</dt><dd>{snapshot.telegramNotificationsEnabled ? "Enabled in settings" : "Disabled"}</dd></div></dl>{officer.role === "ADMIN" ? <><h2>System settings</h2><SettingsForm telegramNotificationsEnabled={snapshot.telegramNotificationsEnabled} /></> : <p>Only an administrator can change system settings.</p>}<p>External services remain inactive until valid server-side configuration is provided.</p></section>;
   }
 
   return (
