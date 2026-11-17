@@ -4,6 +4,7 @@ import { dataMode, read } from "@/lib/db/engine";
 import { activeFineTypes, allFineTypes, clampInventory, clampQrToken, currentDeployment, deployableClamps, localStaffDirectory, paymentBySessionToken, publicProfile } from "@/lib/db/logic";
 import { appUrl, formatDate } from "@/lib/format";
 import { normaliseRegistration } from "@/lib/registration";
+import { DEVICE_OFFLINE_MS } from "@/lib/types";
 import type {
   ActivityRow,
   AlertRow,
@@ -545,3 +546,36 @@ export function deploymentDateLabel(value: string | null) {
 }
 
 export type { ClampStatus, PaymentStatus, AlertStatus, AlertType, Profile, VehicleRecord };
+
+export type DeviceHealth = "ONLINE" | "OFFLINE" | "NEVER";
+
+/** A device is OFFLINE when it has not sent anything for 3 minutes (heartbeat is every 60 s). */
+export function deviceHealth(lastSeenAt: string | null | undefined, now = Date.now()): DeviceHealth {
+  if (!lastSeenAt) return "NEVER";
+  return now - Date.parse(lastSeenAt) > DEVICE_OFFLINE_MS ? "OFFLINE" : "ONLINE";
+}
+
+/** Clamps that have a device ID, with their connection health, for the dashboard and inventory. */
+export async function deviceDirectory() {
+  return read((db) => db.clamps
+    .filter((clamp) => clamp.deviceId)
+    .map((clamp) => ({
+      id: clamp.id, clampCode: clamp.clampCode, deviceId: clamp.deviceId!, status: clamp.status,
+      lastSeenAt: clamp.lastSeenAt ?? null, rssi: clamp.deviceRssi ?? null, uptimeS: clamp.deviceUptimeS ?? null,
+      lockState: clamp.deviceLockState ?? null, secretSetAt: clamp.deviceSecretSetAt ?? null,
+      health: deviceHealth(clamp.lastSeenAt),
+    }))
+    .sort((a, b) => a.clampCode.localeCompare(b.clampCode)));
+}
+
+/** Driver assistance requests (stage 9), open first. */
+export async function assistanceDirectory() {
+  return read((db) => (db.assistanceRequests ?? [])
+    .map((request) => {
+      const clamp = db.clamps.find((item) => item.id === request.clampId);
+      const vehicle = request.vehicleRecordId ? db.vehicleRecords.find((item) => item.id === request.vehicleRecordId) : null;
+      return { ...request, clampCode: clamp?.clampCode ?? "Unknown", vehicleRegistration: vehicle?.vehicleRegistration ?? null, acknowledgedByName: officerName(db, request.acknowledgedBy) };
+    })
+    .sort((a, b) => (a.status === b.status ? b.requestedAt.localeCompare(a.requestedAt) : a.status === "OPEN" ? -1 : 1))
+    .slice(0, 50));
+}

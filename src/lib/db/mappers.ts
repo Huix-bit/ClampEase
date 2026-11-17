@@ -1,4 +1,4 @@
-import type { ActivityLog, Clamp, DatabaseShape, FineType, Payment, Profile, SystemSettings, TamperAlert, VehicleRecord } from "@/lib/types";
+import type { ActivityLog, AssistanceRequest, Clamp, DatabaseShape, FineType, Payment, Profile, SystemSettings, TamperAlert, VehicleRecord } from "@/lib/types";
 
 type Row = Record<string, unknown>;
 
@@ -45,6 +45,25 @@ export function clampFromRow(row: Row): Clamp {
     releasedAt: text(row.released_at),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
+    lastSeenAt: text(row.last_seen_at),
+    deviceBootedAt: text(row.device_booted_at),
+    deviceRssi: row.device_rssi == null ? null : Number(row.device_rssi),
+    deviceUptimeS: row.device_uptime_s == null ? null : Number(row.device_uptime_s),
+    deviceLockState: row.device_lock_state === "LOCKED" || row.device_lock_state === "UNLOCKED" ? row.device_lock_state : null,
+    deviceLockChangedAt: text(row.device_lock_changed_at),
+    deviceSecretSetAt: text(row.device_secret_set_at),
+  };
+}
+
+export function assistanceFromRow(row: Row): AssistanceRequest {
+  return {
+    id: String(row.id),
+    clampId: String(row.clamp_id),
+    vehicleRecordId: text(row.vehicle_record_id),
+    status: row.status === "ACKNOWLEDGED" ? "ACKNOWLEDGED" : "OPEN",
+    requestedAt: String(row.requested_at),
+    acknowledgedBy: text(row.acknowledged_by),
+    acknowledgedAt: text(row.acknowledged_at),
   };
 }
 
@@ -73,6 +92,7 @@ export function vehicleFromRow(row: Row): VehicleRecord {
     deploymentDate: String(row.deployment_date).slice(0, 10),
     officerId: String(row.officer_id),
     fineTypeId: text(row.fine_type_id),
+    deviceLockedAt: text(row.device_locked_at),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };

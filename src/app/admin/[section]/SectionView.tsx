@@ -3,11 +3,11 @@ import Link from "next/link";
 import { AlertTriangle, Check, Search } from "lucide-react";
 import { requireOfficer } from "@/lib/auth";
 import { logoutAction } from "@/lib/actions/auth";
-import { activityDirectory, alertDirectory, clampDirectory, fineTypeDirectory, inventoryDirectory, paymentDirectory, releaseDirectory, settingsSnapshot, staffDirectory, vehicleDirectory } from "@/lib/queries";
+import { activityDirectory, alertDirectory, assistanceDirectory, clampDirectory, deviceDirectory, fineTypeDirectory, inventoryDirectory, paymentDirectory, releaseDirectory, settingsSnapshot, staffDirectory, vehicleDirectory } from "@/lib/queries";
 import { approveStaffAction, revokeStaffAction } from "@/lib/actions/staff";
 import { formatDate, formatDateTime, formatRM } from "@/lib/format";
 import { alertTypeLabel } from "@/lib/labels";
-import { acknowledgeAlertAction, confirmPhysicalRemovalAction } from "@/lib/actions/operations";
+import { acknowledgeAlertAction, acknowledgeAssistanceAction, confirmPhysicalRemovalAction } from "@/lib/actions/operations";
 import AdminNavigation, { ADMIN_ONLY_SECTIONS, AdminSubNavigation, sectionPath } from "../AdminNavigation";
 
 const SEARCHABLE_SECTIONS: ReadonlySet<string> = new Set(["clamps", "payments", "alerts", "release", "activity"]);
@@ -84,8 +84,13 @@ export async function AdminSectionView({ section, query }: { section: string; qu
     const result = await paymentDirectory({ q, status: query.status, page: query.page });
     content = result.rows.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Reference</th><th>Clamp</th><th>Registration</th><th>Amount</th><th>Method</th><th>Status</th><th>Payment date</th></tr></thead><tbody>{result.rows.map((row) => <tr key={row.id}><td>{row.paymentReference}</td><td>{row.clampCode}</td><td>{row.vehicleRegistration}</td><td>{formatRM(row.amount)}</td><td>{row.simulated ? "Simulated" : row.paymentMethod || "—"}</td><td>{row.paymentStatus}</td><td>{formatDateTime(row.paidAt || row.createdAt)}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Reference", "Clamp", "Registration", "Amount", "Method", "Status", "Payment date"]} />;
   } else if (section === "alerts") {
-    const result = await alertDirectory({ q, status: query.status, page: query.page });
-    content = result.rows.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Detected</th><th>Clamp</th><th>Alert</th><th>Description</th><th>Source</th><th>Status</th><th>Action</th></tr></thead><tbody>{result.rows.map((row) => <tr key={row.id}><td>{formatDateTime(row.detectedAt)}</td><td>{row.clampCode}</td><td>{alertTypeLabel(row.alertType)}</td><td>{row.description}</td><td>{row.source === "SAMPLE" ? "Sample" : "Hardware"}</td><td>{row.alertStatus}</td><td>{row.alertStatus === "OPEN" ? <form action={acknowledgeAlertAction.bind(null, row.id)}><button className="small-action" type="submit">Acknowledge</button></form> : <span>{"—"}</span>}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Detected", "Clamp", "Alert", "Description", "Source", "Status", "Action"]} />;
+    const [result, requests] = await Promise.all([alertDirectory({ q, status: query.status, page: query.page }), assistanceDirectory()]);
+    const assistance = <>
+      <h2 className="subsection-heading">Driver assistance requests</h2>
+      {requests.length ? <div className="table-scroll"><table className="data-table" aria-label="Assistance requests"><thead><tr><th>Requested</th><th>Clamp</th><th>Vehicle</th><th>Status</th><th>Action</th></tr></thead><tbody>{requests.map((row) => <tr key={row.id}><td>{formatDateTime(row.requestedAt)}</td><td>{row.clampCode}</td><td>{row.vehicleRegistration || "—"}</td><td>{row.status === "OPEN" ? "OPEN" : `ACKNOWLEDGED · ${row.acknowledgedByName || "staff"}`}</td><td>{row.status === "OPEN" ? <form action={acknowledgeAssistanceAction.bind(null, row.id)}><button className="small-action" type="submit">Acknowledge</button></form> : <span>—</span>}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Requested", "Clamp", "Vehicle", "Status", "Action"]} message="No driver has asked for assistance." />}
+      <h2 className="subsection-heading">Tamper alerts</h2>
+    </>;
+    content = <>{assistance}{result.rows.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Detected</th><th>Clamp</th><th>Alert</th><th>Description</th><th>Source</th><th>Status</th><th>Action</th></tr></thead><tbody>{result.rows.map((row) => <tr key={row.id}><td>{formatDateTime(row.detectedAt)}</td><td>{row.clampCode}</td><td>{alertTypeLabel(row.alertType)}</td><td>{row.description}</td><td>{row.source === "SAMPLE" ? "Sample" : "Hardware"}</td><td>{row.alertStatus}</td><td>{row.alertStatus === "OPEN" ? <form action={acknowledgeAlertAction.bind(null, row.id)}><button className="small-action" type="submit">Acknowledge</button></form> : <span>{"—"}</span>}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Detected", "Clamp", "Alert", "Description", "Source", "Status", "Action"]} />}</>;
   } else if (section === "release") {
     const result = await releaseDirectory({ q, status: "PAID_AWAITING_REMOVAL", page: query.page });
     content = <>
@@ -105,13 +110,16 @@ export async function AdminSectionView({ section, query }: { section: string; qu
       {fineTypes.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Code</th><th>Description and amount</th><th>Status</th><th>Action</th></tr></thead><tbody>{fineTypes.map((row) => <tr key={row.id}><td>{row.code}{row.isSample && <span className="sample-badge">Sample</span>}</td><td><EditFineTypeForm id={row.id} code={row.code} description={row.description} amountRm={row.amountRm} /></td><td>{row.active ? "Active" : "Inactive"}</td><td><FineTypeActiveButton id={row.id} code={row.code} active={row.active} /></td></tr>)}</tbody></table></div> : <EmptyTable columns={["Code", "Description and amount", "Status", "Action"]} message="No fine types yet." />}
     </>;
   } else if (section === "inventory") {
-    const clamps = await inventoryDirectory();
+    const [clamps, devices] = await Promise.all([inventoryDirectory(), deviceDirectory()]);
+    const deviceById = new Map(devices.map((device) => [device.id, device]));
+    const healthLabel = { ONLINE: "Online", OFFLINE: "Offline", NEVER: "Never connected" } as const;
     content = <>
       <p className="section-note">Officers can deploy any AVAILABLE clamp without an open deployment. Device IDs can be changed only while a clamp is not deployed.</p>
       <h2>Add clamp</h2>
       <NewClampForm />
       <h2>Clamps</h2>
-      {clamps.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Clamp ID</th><th>Status</th><th>Device ID</th><th>Availability</th><th>Driver QR</th></tr></thead><tbody>{clamps.map((row) => <tr key={row.id}><td><Link className="record-link" href={`/admin/clamps/${row.id}`}>{row.clampCode}</Link></td><td><span className="status-pill">{row.status.replaceAll("_", " ")}</span></td><td><ClampDeviceForm id={row.id} clampCode={row.clampCode} deviceId={row.deviceId} locked={row.status === "LOCKED" || row.status === "PAID_AWAITING_REMOVAL"} /></td><td>{row.status === "AVAILABLE" && !row.hasOpenDeployment ? "Ready to deploy" : row.hasOpenDeployment ? "Open deployment" : row.status === "RELEASED" ? "Return to service first" : "Deployed"}</td><td><Link className="small-action" href={`/admin/clamps/${row.id}/qr`}>View / print QR</Link></td></tr>)}</tbody></table></div> : <EmptyTable columns={["Clamp ID", "Status", "Device ID", "Availability", "Driver QR"]} message="No clamps in the inventory yet." />}
+      {clamps.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Clamp ID</th><th>Status</th><th>Device ID</th><th>Availability</th><th>Driver QR</th><th>Device</th></tr></thead><tbody>{clamps.map((row) => <tr key={row.id}><td><Link className="record-link" href={`/admin/clamps/${row.id}`}>{row.clampCode}</Link></td><td><span className="status-pill">{row.status.replaceAll("_", " ")}</span></td><td><ClampDeviceForm id={row.id} clampCode={row.clampCode} deviceId={row.deviceId} locked={row.status === "LOCKED" || row.status === "PAID_AWAITING_REMOVAL"} /></td><td>{row.status === "AVAILABLE" && !row.hasOpenDeployment ? "Ready to deploy" : row.hasOpenDeployment ? "Open deployment" : row.status === "RELEASED" ? "Return to service first" : "Deployed"}</td><td><Link className="small-action" href={`/admin/clamps/${row.id}/qr`}>View / print QR</Link></td><td>{deviceById.get(row.id) ? <Link className="small-action" href={`/admin/clamps/${row.id}/device`}>{healthLabel[deviceById.get(row.id)!.health]}{deviceById.get(row.id)!.secretSetAt ? "" : " · no secret"}</Link> : <span>—</span>}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Clamp ID", "Status", "Device ID", "Availability", "Driver QR", "Device"]} message="No clamps in the inventory yet." />}
+      <p className="section-note">Device status: Online when the clamp has reported within 3 minutes (heartbeat every 60 s). Open Device to issue or rotate its signing secret.</p>
     </>;
   } else if (section === "staff") {
     const directory = await staffDirectory();

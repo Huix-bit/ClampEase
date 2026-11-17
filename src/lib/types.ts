@@ -1,6 +1,7 @@
 export const CLAMP_STATUSES = ["AVAILABLE", "LOCKED", "PAID_AWAITING_REMOVAL", "RELEASED"] as const;
 export const PAYMENT_STATUSES = ["PENDING", "PAID", "FAILED", "EXPIRED"] as const;
-export const ALERT_TYPES = ["VIBRATION_DETECTED", "SUSPECTED_VANDALISM", "TAMPER_WIRE_DISCONNECTED"] as const;
+export const ALERT_TYPES = ["VIBRATION_DETECTED", "SUSPECTED_VANDALISM", "TAMPER_WIRE_DISCONNECTED", "UNAUTHORISED_UNLOCK"] as const;
+export const DEVICE_EVENTS = ["BOOT", "HEARTBEAT", "LOCK", "UNLOCK", "TAMPER_VIBRATION", "ASSIST"] as const;
 export const ALERT_STATUSES = ["OPEN", "ACKNOWLEDGED"] as const;
 export const ALERT_SOURCES = ["HARDWARE", "SAMPLE"] as const;
 export const PAYMENT_METHODS = ["SIMULATED", "FPX", "DUITNOW_QR", "CARD"] as const;
@@ -66,6 +67,51 @@ export interface Clamp {
   /** Local demo mode: fixed driver QR token (Migration 017); never loaded from Supabase. */
   qrTokenHash?: string | null;
   qrTokenCiphertext?: string | null;
+  /** Device telemetry (Migration 018). Absent on older local stores. */
+  lastSeenAt?: string | null;
+  deviceBootedAt?: string | null;
+  deviceRssi?: number | null;
+  deviceUptimeS?: number | null;
+  deviceLockState?: "LOCKED" | "UNLOCKED" | null;
+  deviceLockChangedAt?: string | null;
+  deviceSecretSetAt?: string | null;
+}
+
+/** A device is offline when it has not been heard from for this long. */
+export const DEVICE_OFFLINE_MS = 3 * 60 * 1000;
+
+export type DeviceEvent = (typeof DEVICE_EVENTS)[number];
+export type DeviceIngestStatus = "ACCEPTED" | "DEDUPED" | "UNAUTHORIZED" | "STALE" | "REPLAY" | "INVALID";
+
+/** What the server needs to send one Telegram message for an alert-worthy device event. */
+export interface DeviceNotification {
+  kind: "VIBRATION_DETECTED" | "UNAUTHORISED_UNLOCK" | "ASSIST";
+  clampCode: string;
+  clampStatus: string;
+  deployment: { plate: string; vehicleDetails: string; fineDescription: string; fineAmount: number } | null;
+  occurredAt: string;
+  telegramEnabled: boolean;
+}
+
+export interface DeviceIngestResult {
+  status: DeviceIngestStatus;
+  notify: DeviceNotification | null;
+}
+
+export interface AssistanceRequest {
+  id: string;
+  clampId: string;
+  vehicleRecordId: string | null;
+  status: "OPEN" | "ACKNOWLEDGED";
+  requestedAt: string;
+  acknowledgedBy: string | null;
+  acknowledgedAt: string | null;
+}
+
+/** Local demo mode: device secrets are app-encrypted with AUTH_SECRET. */
+export interface LocalDeviceCredential {
+  secretCiphertext: string;
+  rotatedAt: string;
 }
 
 /** Local demo mode: failed driver plate attempts per client key (Migration 017). */
@@ -91,6 +137,8 @@ export interface VehicleRecord {
   officerId: string;
   /** Fine type chosen at deployment (Migration 016); null for older deployments. */
   fineTypeId?: string | null;
+  /** When the device reported LOCK during this deployment (Migration 018). */
+  deviceLockedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -192,6 +240,10 @@ export interface DatabaseShape {
   /** Absent in local stores created before fine types; filled with the samples on load. */
   fineTypes?: FineType[];
   driverAttempts?: Record<string, DriverAttemptLimit>;
+  assistanceRequests?: AssistanceRequest[];
+  deviceCredentials?: Record<string, LocalDeviceCredential>;
+  /** Local demo mode: "<clampId>:<nonce>" -> received at. */
+  deviceNonces?: Record<string, string>;
 }
 
 export type PublicOfficer = Omit<Profile, "passwordHash">;

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, QrCode } from "lucide-react";
 import { requireOfficer } from "@/lib/auth";
 import { updateDeploymentAction } from "@/lib/actions/clamps";
-import { clampDetail, deploymentOptions } from "@/lib/queries";
+import { clampDetail, deploymentOptions, deviceHealth } from "@/lib/queries";
 import { formatDate, formatDateTime, formatRM } from "@/lib/format";
 import AdminNavigation from "../../AdminNavigation";
 import DeploymentForm from "../DeploymentForm";
@@ -27,7 +27,7 @@ export default async function ClampDetailsPage({ params }: { params: Promise<{ i
       <AdminNavigation active="clamps" isAdmin={officer.role === "ADMIN"} />
       <div className="admin-main form-page-main">
         <Link className="back-link" href="/admin/clamps"><ArrowLeft size={15} /> Clamp management</Link>
-        <div className="admin-title-row"><div><p className="eyebrow">Clamp record</p><h1>{detail.clamp.clampCode}</h1></div><span className="status-pill large-status">{detail.clamp.status.replaceAll("_", " ")}</span></div>
+        <div className="admin-title-row"><div><p className="eyebrow">Clamp record</p><h1>{detail.clamp.clampCode}</h1></div><span className="status-pill large-status">{detail.clamp.status.replaceAll("_", " ")}</span>{detail.clamp.deviceId && <span className={`status-pill device-${deviceHealth(detail.clamp.lastSeenAt).toLowerCase()}`}>Device {deviceHealth(detail.clamp.lastSeenAt) === "ONLINE" ? "online" : deviceHealth(detail.clamp.lastSeenAt) === "OFFLINE" ? "offline" : "never connected"}</span>}</div>
 
         <div className="detail-grid">
           <section className="admin-section detail-section">
@@ -41,6 +41,7 @@ export default async function ClampDetailsPage({ params }: { params: Promise<{ i
               <div><dt>Payment reference</dt><dd>{payment?.reference || "—"}</dd></div>
               <div><dt>Deployment date</dt><dd>{formatDate(vehicle.deploymentDate)}</dd></div>
               <div><dt>Responsible officer</dt><dd>{detail.vehicles.find((record) => record.id === vehicle.id)?.officerName || "—"}</dd></div>
+              <div><dt>Device lock</dt><dd>{vehicle.deviceLockedAt ? `Confirmed by device · ${formatDateTime(vehicle.deviceLockedAt)}` : "Not reported by the device"}</dd></div>
               {detail.clamp.releasedAt && <div><dt>Removal confirmed</dt><dd>{detail.releasedByName || "—"} · {formatDateTime(detail.clamp.releasedAt)}</dd></div>}
             </dl> : <p className="empty-state">No vehicle deployment is associated with this clamp.</p>}
           </section>

@@ -43,6 +43,8 @@ export function alertTypeLabel(type: AlertType) {
       return "Suspected Vandalism";
     case "TAMPER_WIRE_DISCONNECTED":
       return "Tamper Wire Disconnected";
+    case "UNAUTHORISED_UNLOCK":
+      return "Unauthorised Unlock";
   }
 }
 
@@ -62,6 +64,12 @@ export function actionLabel(action: string) {
   const labels: Record<string, string> = {
     CLAMP_REGISTERED: "Clamp registered",
     CLAMP_DEPLOYED: "Clamp deployed",
+    DEVICE_BOOT: "Device started",
+    DEVICE_UNLOCK: "Device unlocked",
+    DEVICE_SECRET_ISSUED: "Device secret issued",
+    DEVICE_SECRET_ROTATED: "Device secret rotated",
+    ASSIST_REQUESTED: "Assistance requested",
+    ASSIST_ACKNOWLEDGED: "Assistance acknowledged",
     CLAMP_ADDED: "Clamp added to inventory",
     CLAMP_DEVICE_UPDATED: "Device ID changed",
     FINE_TYPE_CREATED: "Fine type added",

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { acknowledgeAlert, confirmRemoval, markAvailable, recordLock, updateSystemSettings } from "@/lib/db/logic";
+import { acknowledgeAlert, acknowledgeAssistance, confirmRemoval, markAvailable, recordLock, updateSystemSettings } from "@/lib/db/logic";
 import { commit } from "@/lib/db/engine";
 import { requireOfficer } from "@/lib/auth";
 import { OpError, rethrowIfRedirect } from "@/lib/errors";
@@ -112,6 +112,22 @@ export async function confirmPhysicalRemovalAction(clampId: string, formData: Fo
     if (dataMode() === "supabase") await callStaffRpc("confirm_physical_removal", { p_clamp_id: clampId }, "write");
     else await commit((db) => confirmRemoval(db, clampId, officer.id));
     revalidatePath("/admin/clamps/release");
+    revalidatePath("/admin/dashboard");
+  } catch (error) {
+    if (isMissingSupabaseRpc(error)) throw new Error(error.userMessage);
+    if (isSupabaseDatabaseError(error)) throw new Error(error.userMessage);
+    throw error;
+  }
+}
+
+/** ADMIN or OFFICER acknowledges a driver assistance request (Migration 018). */
+export async function acknowledgeAssistanceAction(requestId: string, _formData: FormData) {
+  void _formData;
+  const officer = await requireOfficer();
+  try {
+    if (dataMode() === "supabase") await callStaffRpc("acknowledge_assistance_request", { p_request_id: requestId }, "write");
+    else await commit((db) => acknowledgeAssistance(db, requestId, officer.id));
+    revalidatePath("/admin/alerts");
     revalidatePath("/admin/dashboard");
   } catch (error) {
     if (isMissingSupabaseRpc(error)) throw new Error(error.userMessage);

@@ -10,3 +10,6 @@ data/*.json
 *.tsbuildinfo
 .DS_Store
 Thumbs.db
+
+# ESP32 firmware secrets (copy secrets.example.h)
+firmware/**/secrets.h

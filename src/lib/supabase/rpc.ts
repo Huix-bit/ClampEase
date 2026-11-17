@@ -3,6 +3,7 @@ import "server-only";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const MIGRATION_017_RPCS = new Set(["open_driver_session", "rotate_clamp_qr", "admin_clamp_qr_ciphertext"]);
+const MIGRATION_018_RPCS = new Set(["rotate_device_secret", "ingest_device_event", "acknowledge_assistance_request"]);
 const MIGRATION_011_RPCS = new Set([
   "create_clamp_deployment",
   "update_clamp_deployment",
@@ -30,6 +31,7 @@ function requiredMigration(name: string): string | null {
   if (MIGRATION_015_RPCS.has(name)) return "015";
   if (MIGRATION_016_RPCS.has(name)) return "016";
   if (MIGRATION_017_RPCS.has(name)) return "017";
+  if (MIGRATION_018_RPCS.has(name)) return "018";
   return null;
 }
 
@@ -100,6 +102,8 @@ const KNOWN_SAFE_MESSAGES = new Set([
   "Only an AVAILABLE clamp can be deployed",
   "This clamp already has an open deployment",
   "Driver request is invalid",
+  "Set a device ID on this clamp before issuing a device secret",
+  "Open assistance request was not found",
 ]);
 
 function sanitizeDatabaseError(name: string, code?: string, rawMessage?: string): string {

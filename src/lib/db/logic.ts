@@ -1,10 +1,11 @@
-import { randomUUID } from "crypto";
+import { createHmac, randomBytes, randomUUID } from "crypto";
 import { decryptToken, encryptToken, hashToken, newToken, sameValue } from "@/lib/crypto";
 import { OpError } from "@/lib/errors";
 import { money } from "@/lib/format";
 import { alertTypeLabel } from "@/lib/labels";
 import { cleanText, displayRegistration, isEmail, isPhone, normalisePhone, normaliseRegistration } from "@/lib/registration";
-import type { AlertType, ClampInventoryRow, DatabaseShape, DeployableClamp, DriverOutcome, FineType, Payment, Profile, StaffAccountRow, StaffDirectory, StaffRole, VehicleRecord } from "@/lib/types";
+import { DEVICE_EVENTS } from "@/lib/types";
+import type { Clamp, ClampInventoryRow, DatabaseShape, DeviceIngestResult, DeviceNotification, DeployableClamp, DriverOutcome, FineType, Payment, Profile, StaffAccountRow, StaffDirectory, StaffRole, VehicleRecord } from "@/lib/types";
 
 const SESSION_DAYS = 14;
 const MAX_LOCKOUT_LEVEL = 8;
@@ -776,57 +777,155 @@ export function driverReceiptToken(db: DatabaseShape, sessionToken: string) {
   return decryptToken(payment.receiptTokenCiphertext);
 }
 
-const ALERT_DESCRIPTIONS: Record<AlertType, string> = {
-  VIBRATION_DETECTED: "The vibration sensor reported movement on the deployed clamp.",
-  SUSPECTED_VANDALISM: "The device reported a vibration pattern classified as suspected vandalism.",
-  TAMPER_WIRE_DISCONNECTED: "The tamper-detection wire was reported open or disconnected.",
-};
-
-export function recordHardwareEvent(
-  db: DatabaseShape,
-  input: { deviceId?: string; clampCode?: string; event: "LOCK" | "WAKE" | AlertType; occurredAt: string },
-) {
-  const occurred = new Date(input.occurredAt);
-  const clamp = db.clamps.find((item) => {
-    if (input.clampCode && item.clampCode === input.clampCode.trim().toUpperCase()) return true;
-    if (input.deviceId && item.deviceId === input.deviceId.trim()) return true;
-    return false;
-  });
-  if (!clamp) throw new OpError("No clamp matches that device ID or clamp ID.");
-  if (input.event === "WAKE") {
-    addLog(db, null, clamp.id, "DEVICE_WAKE", `Device reported Wake-Up on ${clamp.clampCode}.`, occurred);
-    return { kind: "wake" as const, clampId: clamp.id, suppressTelegram: false };
-  }
-  if (input.event === "LOCK") {
-    recordLock(db, clamp.id, null, "device", occurred);
-    return { kind: "lock" as const, clampId: clamp.id, suppressTelegram: false };
-  }
-  const recent = db.tamperAlerts.filter((alert) => {
-    return alert.clampId === clamp.id && alert.source === "HARDWARE" && occurred.getTime() - new Date(alert.detectedAt).getTime() < 10 * 60 * 1000 && occurred.getTime() - new Date(alert.detectedAt).getTime() >= 0;
-  });
-  const alert = {
-    id: randomUUID(),
-    clampId: clamp.id,
-    alertType: input.event,
-    description: ALERT_DESCRIPTIONS[input.event],
-    alertStatus: "OPEN" as const,
-    source: "HARDWARE" as const,
-    telegramNotified: false,
-    telegramError: null,
-    detectedAt: occurred.toISOString(),
-    acknowledgedBy: null,
-    acknowledgedAt: null,
-  };
-  db.tamperAlerts.push(alert);
-  addLog(db, null, clamp.id, "ALERT_DETECTED", `${alertTypeLabel(input.event)} received from the device for ${clamp.clampCode}.`, occurred);
-  return { kind: "alert" as const, alertId: alert.id, clampId: clamp.id, suppressTelegram: recent.length >= 8 };
+/** Local-mode counterpart of `rotate_device_secret` (Migration 018): ADMIN only, returned once, stored encrypted. */
+export function rotateDeviceSecret(db: DatabaseShape, actorId: string, clampId: string, now = new Date()) {
+  const clamp = db.clamps.find((item) => item.id === clampId);
+  if (!clamp) throw new OpError("Clamp record was not found");
+  if (!clamp.deviceId) throw new OpError("Set a device ID on this clamp before issuing a device secret");
+  const credentials = (db.deviceCredentials ??= {});
+  const had = Boolean(credentials[clamp.id]);
+  const secret = randomBytes(32).toString("hex");
+  credentials[clamp.id] = { secretCiphertext: encryptToken(secret), rotatedAt: now.toISOString() };
+  for (const key of Object.keys(db.deviceNonces ?? {})) if (key.startsWith(`${clamp.id}:`)) delete db.deviceNonces![key];
+  clamp.deviceSecretSetAt = now.toISOString();
+  addLog(db, actorId, clamp.id, had ? "DEVICE_SECRET_ROTATED" : "DEVICE_SECRET_ISSUED",
+    `Administrator ${had ? "rotated" : "issued"} the device secret for ${clamp.clampCode} (device ${clamp.deviceId}).${had ? " The previous secret stopped working immediately." : ""}`, now);
+  return secret;
 }
 
-export function markTelegramResult(db: DatabaseShape, alertId: string, result: { notified: boolean; error: string | null }) {
-  const alert = db.tamperAlerts.find((item) => item.id === alertId);
-  if (!alert) return;
-  alert.telegramNotified = result.notified;
-  alert.telegramError = result.error;
+/** The deployment a device event refers to: latest unpaid or paid-awaiting-removal record of a clamp in service. */
+function currentDeploymentSummary(db: DatabaseShape, clamp: Clamp) {
+  if (!["AVAILABLE", "LOCKED", "PAID_AWAITING_REMOVAL"].includes(clamp.status)) return null;
+  const { vehicle, payment } = currentDeployment(db, clamp.id);
+  if (!vehicle || !payment || !["PENDING", "FAILED", "PAID"].includes(payment.paymentStatus)) return null;
+  return { vehicle, payment };
+}
+
+const DEVICE_DEBOUNCE_MS = 60 * 1000;
+const DEVICE_MAX_SKEW_S = 300;
+
+/**
+ * Local-mode counterpart of `ingest_device_event` (Migration 018). Verifies
+ * HMAC-SHA256(secret, raw body), timestamp within 5 minutes and a fresh nonce,
+ * then records the event. Never changes clamp status.
+ */
+export function ingestDeviceEvent(db: DatabaseShape, rawBody: string, signature: string, now = new Date()): DeviceIngestResult {
+  const reject = (status: DeviceIngestResult["status"]): DeviceIngestResult => ({ status, notify: null });
+  if (Buffer.byteLength(rawBody, "utf8") > 4096 || !/^[0-9a-fA-F]{64}$/.test(signature)) return reject("UNAUTHORIZED");
+  let payload: Record<string, unknown>;
+  try {
+    payload = JSON.parse(rawBody);
+  } catch {
+    return reject("INVALID");
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return reject("INVALID");
+
+  const clamp = db.clamps.find((item) => item.deviceId && item.deviceId === payload.device_id);
+  const credential = clamp ? db.deviceCredentials?.[clamp.id] : undefined;
+  const secret = credential ? decryptToken(credential.secretCiphertext) : null;
+  if (!clamp || !secret) return reject("UNAUTHORIZED");
+  const expected = createHmac("sha256", secret).update(rawBody, "utf8").digest("hex");
+  if (!sameValue(expected, signature.toLowerCase())) return reject("UNAUTHORIZED");
+
+  const event = payload.event;
+  const nonce = payload.nonce;
+  const data = (payload.data ?? {}) as Record<string, unknown>;
+  if (typeof payload.ts !== "number" || typeof nonce !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(nonce)
+    || typeof data !== "object" || Array.isArray(data) || typeof event !== "string" || !(DEVICE_EVENTS as readonly string[]).includes(event)) {
+    return reject("INVALID");
+  }
+  if (Math.abs(now.getTime() / 1000 - payload.ts) > DEVICE_MAX_SKEW_S) return reject("STALE");
+
+  const nonces = (db.deviceNonces ??= {});
+  for (const [key, at] of Object.entries(nonces)) if (Date.parse(at) < now.getTime() - 10 * 60 * 1000) delete nonces[key];
+  const nonceKey = `${clamp.id}:${nonce}`;
+  if (nonces[nonceKey]) return reject("REPLAY");
+  nonces[nonceKey] = now.toISOString();
+
+  const stamp = now.toISOString();
+  clamp.lastSeenAt = stamp;
+  if (typeof data.rssi === "number") clamp.deviceRssi = Math.max(-150, Math.min(0, Math.round(data.rssi)));
+  if (typeof data.uptime === "number") clamp.deviceUptimeS = Math.max(0, Math.floor(data.uptime));
+  const accepted: DeviceIngestResult = { status: "ACCEPTED", notify: null };
+
+  if (event === "BOOT") {
+    clamp.deviceBootedAt = stamp;
+    addLog(db, null, clamp.id, "DEVICE_BOOT", `Device ${clamp.deviceId} on ${clamp.clampCode} started and connected.`, now);
+    return accepted;
+  }
+  if (event === "HEARTBEAT") return accepted;
+
+  const current = currentDeploymentSummary(db, clamp);
+  if (event === "LOCK") {
+    clamp.deviceLockState = "LOCKED";
+    clamp.deviceLockChangedAt = stamp;
+    if (current && (current.payment.paymentStatus === "PENDING" || current.payment.paymentStatus === "FAILED")) current.vehicle.deviceLockedAt = stamp;
+    const note = clamp.status === "LOCKED" ? " Matches the officer LOCK." : current ? " Officer LOCK confirmation is still required." : " No open deployment.";
+    addLog(db, null, clamp.id, "DEVICE_LOCK", `Device confirmed the physical lock on ${clamp.clampCode}.${note}`, now);
+    return accepted;
+  }
+
+  let kind: DeviceNotification["kind"];
+  if (event === "UNLOCK") {
+    clamp.deviceLockState = "UNLOCKED";
+    clamp.deviceLockChangedAt = stamp;
+    if (clamp.status === "PAID_AWAITING_REMOVAL") {
+      addLog(db, null, clamp.id, "DEVICE_UNLOCK", `Device reported unlock on paid clamp ${clamp.clampCode}. An officer must still record the removal.`, now);
+      return accepted;
+    }
+    kind = "UNAUTHORISED_UNLOCK";
+  } else if (event === "TAMPER_VIBRATION") {
+    kind = "VIBRATION_DETECTED";
+  } else {
+    kind = "ASSIST";
+  }
+
+  const recent = (at: string) => now.getTime() - Date.parse(at) < DEVICE_DEBOUNCE_MS;
+  if (kind === "ASSIST") {
+    const requests = (db.assistanceRequests ??= []);
+    if (requests.some((item) => item.clampId === clamp.id && recent(item.requestedAt))) return { status: "DEDUPED", notify: null };
+    requests.push({ id: randomUUID(), clampId: clamp.id, vehicleRecordId: current?.vehicle.id ?? null, status: "OPEN", requestedAt: stamp, acknowledgedBy: null, acknowledgedAt: null });
+    addLog(db, null, clamp.id, "ASSIST_REQUESTED", `Driver pressed the assistance button on ${clamp.clampCode}.`, now);
+  } else {
+    if (db.tamperAlerts.some((item) => item.clampId === clamp.id && item.alertType === kind && item.source === "HARDWARE" && recent(item.detectedAt))) {
+      return { status: "DEDUPED", notify: null };
+    }
+    db.tamperAlerts.push({
+      id: randomUUID(), clampId: clamp.id, alertType: kind, alertStatus: "OPEN", source: "HARDWARE",
+      description: kind === "UNAUTHORISED_UNLOCK"
+        ? `The device on ${clamp.clampCode} reported an unlock while the clamp was ${clamp.status}. The clamp was not released.`
+        : `The vibration sensor on ${clamp.clampCode} detected movement.`,
+      telegramNotified: false, telegramError: null, detectedAt: stamp, acknowledgedBy: null, acknowledgedAt: null,
+    });
+    addLog(db, null, clamp.id, "ALERT_DETECTED", `${kind === "UNAUTHORISED_UNLOCK" ? "Unauthorised unlock" : "Vibration"} received from the device on ${clamp.clampCode}.`, now);
+  }
+
+  return {
+    status: "ACCEPTED",
+    notify: {
+      kind,
+      clampCode: clamp.clampCode,
+      clampStatus: clamp.status,
+      deployment: current ? {
+        plate: current.vehicle.vehicleRegistration,
+        vehicleDetails: current.vehicle.vehicleDetails,
+        fineDescription: current.vehicle.fineDescription,
+        fineAmount: current.payment.amount,
+      } : null,
+      occurredAt: stamp,
+      telegramEnabled: db.settings.telegramNotificationsEnabled,
+    },
+  };
+}
+
+/** Local-mode counterpart of `acknowledge_assistance_request`. */
+export function acknowledgeAssistance(db: DatabaseShape, requestId: string, actorId: string, now = new Date()) {
+  const request = db.assistanceRequests?.find((item) => item.id === requestId && item.status === "OPEN");
+  if (!request) throw new OpError("Open assistance request was not found");
+  request.status = "ACKNOWLEDGED";
+  request.acknowledgedBy = actorId;
+  request.acknowledgedAt = now.toISOString();
+  addLog(db, actorId, request.clampId, "ASSIST_ACKNOWLEDGED", "Staff acknowledged a driver assistance request.", now);
 }
 
 export function updateOfficerSettings(
@@ -844,14 +943,6 @@ export function updateOfficerSettings(
   profile.updatedAt = now.toISOString();
   db.settings.telegramNotificationsEnabled = input.telegramNotificationsEnabled;
   addLog(db, officerId, null, "PROFILE_UPDATED", `${fullName} updated account and notification settings.`, now);
-}
-
-export function findClampForEvent(db: DatabaseShape, deviceId?: string, clampCode?: string) {
-  return db.clamps.find((item) => {
-    if (clampCode && item.clampCode === clampCode.trim().toUpperCase()) return true;
-    if (deviceId && item.deviceId === deviceId.trim()) return true;
-    return false;
-  }) ?? null;
 }
 
 export function publicProfile(profile: Profile) {

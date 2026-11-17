@@ -1581,3 +1581,12 @@ a:focus-visible {
 .directory-section > h2 ~ h2 {
   margin-top: 28px;
 }
+
+/* Device status (Migration 018) */
+.status-pill.device-online { background: #e3f4ea; color: #1d6b3d; }
+.status-pill.device-offline { background: #fdeceb; color: #a5322a; }
+.status-pill.device-never { background: #eef1f4; color: #536573; }
+.device-status-section { margin-bottom: 22px; }
+.secret-once { display: grid; gap: 8px; width: 100%; }
+.secret-value { display: block; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; font-size: 13px; word-break: break-all; }
+.secret-snippet { margin: 0; padding: 10px 12px; overflow-x: auto; border-radius: 6px; background: #0f2236; color: #e8eef3; font-size: 12px; }

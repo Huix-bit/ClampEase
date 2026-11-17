@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireOfficer } from "@/lib/auth";
-import { addClamp, createFineType, rotateClampQr, setFineTypeActive, updateClampDevice, updateFineType } from "@/lib/db/logic";
+import { addClamp, createFineType, rotateClampQr, rotateDeviceSecret, setFineTypeActive, updateClampDevice, updateFineType } from "@/lib/db/logic";
 import { encryptToken, hashToken, newToken } from "@/lib/crypto";
 import { commit, dataMode } from "@/lib/db/engine";
 import { OpError, rethrowIfRedirect } from "@/lib/errors";
@@ -128,5 +128,27 @@ export async function rotateClampQrAction(clampId: string, _previous: ActionStat
     return { notice: "A new QR was issued. Print and attach it; the old label no longer works." };
   } catch (error) {
     return catalogError(error, "The QR could not be rotated. Please try again.");
+  }
+}
+
+export type DeviceSecretState = ActionState & { secret?: string; deviceId?: string };
+
+/**
+ * ADMIN issues or rotates a clamp's device secret. The plaintext is returned in
+ * this one response only (to copy into firmware secrets.h); it is stored
+ * encrypted and can never be shown again. Audited.
+ */
+export async function rotateDeviceSecretAction(clampId: string, _previous: DeviceSecretState, formData: FormData): Promise<DeviceSecretState> {
+  try {
+    const officer = await requireAdmin();
+    if (formData.get("confirmRotate") !== "yes") throw new OpError("Confirm that the device must be reflashed with the new secret.");
+    const secret = dataMode() === "supabase"
+      ? await callStaffRpc<string>("rotate_device_secret", { p_clamp_id: clampId }, "write")
+      : await commit((db) => rotateDeviceSecret(db, officer.id, clampId));
+    revalidatePath(`/admin/clamps/${clampId}/device`);
+    revalidatePath("/admin/clamps/inventory");
+    return { notice: "Copy this secret into firmware secrets.h now. It will not be shown again.", secret };
+  } catch (error) {
+    return catalogError(error, "The device secret could not be issued. Please try again.");
   }
 }

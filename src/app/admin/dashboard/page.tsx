@@ -1,15 +1,16 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { Activity, AlertTriangle, Banknote, LogOut, ShieldCheck } from "lucide-react";
+import { Activity, AlertTriangle, Banknote, LogOut, Radio, ShieldCheck } from "lucide-react";
 import { requireOfficer } from "@/lib/auth";
 import { logoutAction } from "@/lib/actions/auth";
-import { dashboardData } from "@/lib/queries";
+import { dashboardData, deviceDirectory } from "@/lib/queries";
 import { formatDateTime, formatRM } from "@/lib/format";
 import AdminNavigation from "../AdminNavigation";
 
 export default async function AdminDashboardPage() {
   const officer = await requireOfficer();
-  const data = await dashboardData();
+  const [data, devices] = await Promise.all([dashboardData(), deviceDirectory()]);
+  const offline = devices.filter((device) => device.health !== "ONLINE").length;
   if (!officer) redirect("/admin/login");
 
   const metrics = [
@@ -19,6 +20,7 @@ export default async function AdminDashboardPage() {
     { label: "Pending payments", value: data.pendingPayments },
     { label: "Completed payments", value: data.completedPayments },
     { label: "Active alerts", value: data.activeAlerts },
+    { label: "Devices offline", value: `${offline}/${devices.length}` },
   ];
 
   return (
@@ -32,6 +34,10 @@ export default async function AdminDashboardPage() {
         <div className="admin-title-row"><div><p className="eyebrow">Operations</p><h1>Dashboard</h1></div><span className="demo-chip">Prototype data</span></div>
         <section className="metrics-grid" aria-label="Clamp and payment summary">
           {metrics.map((metric) => <article className="metric" key={metric.label}><p>{metric.label}</p><strong>{metric.value}</strong></article>)}
+        </section>
+        <section className="admin-section device-status-section" aria-label="Device status">
+          <div className="section-heading"><div><Radio size={18} /><h2>Devices</h2></div><span>Offline after 3 min without a heartbeat</span></div>
+          {devices.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Clamp</th><th>Device</th><th>Status</th><th>Last seen</th><th>Signal</th><th>Lock</th></tr></thead><tbody>{devices.map((device) => <tr key={device.id}><td>{device.clampCode}</td><td>{device.deviceId}</td><td><span className={`status-pill device-${device.health.toLowerCase()}`}>{device.health === "NEVER" ? "Never connected" : device.health === "ONLINE" ? "Online" : "Offline"}</span></td><td>{formatDateTime(device.lastSeenAt)}</td><td>{device.rssi == null ? "—" : `${device.rssi} dBm`}</td><td>{device.lockState ?? "—"}</td></tr>)}</tbody></table></div> : <p className="empty-state">No clamp has a device ID yet.</p>}
         </section>
         <div className="dashboard-columns">
           <section className="admin-section">
