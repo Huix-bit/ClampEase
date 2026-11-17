@@ -1,7 +1,10 @@
 import { readPayload, signPayload } from "@/lib/signed-token";
 
 export const ADMIN_COOKIE = "ce_admin";
-export const VERIFY_COOKIE = "ce_verify";
+/** Plate-matched driver session (Migration 017); replaces the per-deployment ce_verify cookie. */
+export const DRIVER_SESSION_COOKIE = "ce_driver";
+/** Random per-browser id used (hashed) for driver attempt limits. */
+export const DRIVER_CLIENT_COOKIE = "ce_dc";
 
 /**
  * Proof that this browser just redeemed an emailed invite/recovery token for a

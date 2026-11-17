@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { requireOfficer } from "@/lib/auth";
-import { addClamp, createFineType, setFineTypeActive, updateClampDevice, updateFineType } from "@/lib/db/logic";
+import { addClamp, createFineType, rotateClampQr, setFineTypeActive, updateClampDevice, updateFineType } from "@/lib/db/logic";
+import { encryptToken, hashToken, newToken } from "@/lib/crypto";
 import { commit, dataMode } from "@/lib/db/engine";
 import { OpError, rethrowIfRedirect } from "@/lib/errors";
 import { callStaffRpc, isMissingSupabaseRpc, isSupabaseDatabaseError } from "@/lib/supabase/rpc";
@@ -84,7 +85,11 @@ export async function addClampAction(_previous: ActionState, formData: FormData)
     const code = String(formData.get("clampCode") || "");
     const deviceId = String(formData.get("deviceId") || "").trim() || null;
     if (dataMode() === "supabase") {
-      await callStaffRpc("register_clamp", { p_clamp_code: code, p_device_id: deviceId }, "write");
+      // Each clamp gets one fixed driver QR token; only its hash and an encrypted copy are stored.
+      const qrToken = newToken();
+      await callStaffRpc("register_clamp", {
+        p_clamp_code: code, p_device_id: deviceId, p_qr_token_hash: hashToken(qrToken), p_qr_token_ciphertext: encryptToken(qrToken),
+      }, "write");
     } else await commit((db) => addClamp(db, officer.id, code, deviceId));
     revalidatePath("/admin/inventory");
     revalidatePath("/admin/clamps");
@@ -106,5 +111,22 @@ export async function updateClampDeviceAction(clampId: string, _previous: Action
     return { notice: "Device ID saved." };
   } catch (error) {
     return catalogError(error, "The device ID could not be saved. Please try again.");
+  }
+}
+
+/** ADMIN issues or rotates a clamp's fixed QR; the previous QR stops working immediately (audited). */
+export async function rotateClampQrAction(clampId: string, _previous: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    const officer = await requireAdmin();
+    if (formData.get("confirmRotate") !== "yes") throw new OpError("Confirm that the old QR label will stop working.");
+    if (dataMode() === "supabase") {
+      const qrToken = newToken();
+      await callStaffRpc("rotate_clamp_qr", { p_clamp_id: clampId, p_qr_token_hash: hashToken(qrToken), p_qr_token_ciphertext: encryptToken(qrToken) }, "write");
+    } else await commit((db) => rotateClampQr(db, officer.id, clampId));
+    revalidatePath(`/admin/clamps/${clampId}/qr`);
+    revalidatePath("/admin/inventory");
+    return { notice: "A new QR was issued. Print and attach it; the old label no longer works." };
+  } catch (error) {
+    return catalogError(error, "The QR could not be rotated. Please try again.");
   }
 }

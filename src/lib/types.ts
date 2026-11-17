@@ -63,7 +63,21 @@ export interface Clamp {
   releasedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Local demo mode: fixed driver QR token (Migration 017); never loaded from Supabase. */
+  qrTokenHash?: string | null;
+  qrTokenCiphertext?: string | null;
 }
+
+/** Local demo mode: failed driver plate attempts per client key (Migration 017). */
+export interface DriverAttemptLimit {
+  failedAttempts: number;
+  windowStartedAt: string | null;
+  lockedUntil: string | null;
+  lockLevel: number;
+  lastFailedAt: string | null;
+}
+
+export type DriverOutcome = "MATCH" | "NO_MATCH" | "LOCKED";
 
 export interface VehicleRecord {
   id: string;
@@ -177,6 +191,7 @@ export interface DatabaseShape {
   pendingStaff?: PendingStaffAccount[];
   /** Absent in local stores created before fine types; filled with the samples on load. */
   fineTypes?: FineType[];
+  driverAttempts?: Record<string, DriverAttemptLimit>;
 }
 
 export type PublicOfficer = Omit<Profile, "passwordHash">;

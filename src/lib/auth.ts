@@ -2,13 +2,13 @@ import "server-only";
 import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { hashToken, sameValue } from "@/lib/crypto";
+import { decryptToken, encryptToken, newToken } from "@/lib/crypto";
 import { read } from "@/lib/db/engine";
 import { publicProfile } from "@/lib/db/logic";
 import { OpError } from "@/lib/errors";
 import { clearAttempts, tooManyAttempts } from "@/lib/rate-limit";
 import { signPayload, readPayload } from "@/lib/signed-token";
-import { ADMIN_COOKIE, VERIFY_COOKIE } from "@/lib/session";
+import { ADMIN_COOKIE, DRIVER_CLIENT_COOKIE, DRIVER_SESSION_COOKIE } from "@/lib/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { isSupabaseAuthConfigured } from "@/lib/supabase/config";
 import { LOCAL_SESSION_ENDED, LOCAL_SESSION_PARAM, loginRedirectFor } from "@/lib/supabase/staff-access";
@@ -146,32 +146,50 @@ export async function requireOfficer(): Promise<PublicOfficer> {
   return profile;
 }
 
-export async function setDriverVerification(paymentId: string, sessionToken: string, registration: string) {
+/** Driver session lifetime; matches the 20-minute database verification window. */
+const DRIVER_SESSION_SECONDS = 20 * 60;
+
+/**
+ * Stores the plate-matched driver session (Migration 017) in an HttpOnly cookie.
+ * The session token is encrypted inside a signed payload, never put in a URL, and
+ * is bound to the one payment it was issued for.
+ */
+export async function setDriverSession(paymentId: string, sessionToken: string, registration: string) {
   const token = await signPayload({
-    aud: "verify",
+    aud: "driver",
     sub: paymentId,
-    th: hashToken(sessionToken),
+    st: encryptToken(sessionToken),
     vr: normaliseRegistration(registration),
-    exp: Math.floor(Date.now() / 1000) + 20 * 60,
+    exp: Math.floor(Date.now() / 1000) + DRIVER_SESSION_SECONDS,
   });
   if (!token) throw new OpError("AUTH_SECRET is missing or too short.");
   const jar = await cookies();
-  jar.set(VERIFY_COOKIE, token, cookieOptions(20 * 60));
+  jar.set(DRIVER_SESSION_COOKIE, token, cookieOptions(DRIVER_SESSION_SECONDS));
 }
 
-export async function verifiedPaymentId(sessionToken: string) {
+export async function readDriverSession(): Promise<{ paymentId: string; sessionToken: string; registration: string } | null> {
   const jar = await cookies();
-  const payload = await readPayload<{ aud?: string; sub?: string; th?: string; exp?: number }>(jar.get(VERIFY_COOKIE)?.value);
-  if (!payload || payload.aud !== "verify" || !payload.sub || !payload.th || !payload.exp) return null;
+  const payload = await readPayload<{ aud?: string; sub?: string; st?: string; vr?: string; exp?: number }>(jar.get(DRIVER_SESSION_COOKIE)?.value);
+  if (!payload || payload.aud !== "driver" || !payload.sub || !payload.st || !payload.vr || !payload.exp) return null;
   if (payload.exp < Date.now() / 1000) return null;
-  if (!sameValue(payload.th, hashToken(sessionToken))) return null;
-  return payload.sub;
+  const sessionToken = decryptToken(payload.st);
+  if (!sessionToken) return null;
+  return { paymentId: payload.sub, sessionToken, registration: payload.vr };
 }
 
-export async function verifiedVehicleRegistration(sessionToken: string) {
+export async function clearDriverSession() {
+  (await cookies()).delete(DRIVER_SESSION_COOKIE);
+}
+
+/**
+ * Stable per-browser id for driver attempt limits. Random, HttpOnly, and only ever
+ * sent to the database hashed. Clearing it does not escape the per-IP limit.
+ */
+export async function driverClientId() {
   const jar = await cookies();
-  const payload = await readPayload<{ aud?: string; sub?: string; th?: string; vr?: string; exp?: number }>(jar.get(VERIFY_COOKIE)?.value);
-  if (!payload || payload.aud !== "verify" || !payload.sub || !payload.th || !payload.vr || !payload.exp) return null;
-  if (payload.exp < Date.now() / 1000 || !sameValue(payload.th, hashToken(sessionToken))) return null;
-  return payload.vr;
+  const existing = jar.get(DRIVER_CLIENT_COOKIE)?.value;
+  if (existing && /^[A-Za-z0-9_-]{43}$/.test(existing)) return existing;
+  const id = newToken();
+  jar.set(DRIVER_CLIENT_COOKIE, id, cookieOptions(60 * 60 * 24 * 365));
+  return id;
 }

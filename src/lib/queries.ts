@@ -1,7 +1,7 @@
 import "server-only";
 import { decryptToken, hashToken } from "@/lib/crypto";
 import { dataMode, read } from "@/lib/db/engine";
-import { activeFineTypes, allFineTypes, clampInventory, currentDeployment, deployableClamps, localStaffDirectory, paymentBySessionToken, publicProfile } from "@/lib/db/logic";
+import { activeFineTypes, allFineTypes, clampInventory, clampQrToken, currentDeployment, deployableClamps, localStaffDirectory, paymentBySessionToken, publicProfile } from "@/lib/db/logic";
 import { appUrl, formatDate } from "@/lib/format";
 import { normaliseRegistration } from "@/lib/registration";
 import type {
@@ -206,7 +206,6 @@ export async function clampDetail(id: string) {
     const clamp = db.clamps.find((item) => item.id === id);
     if (!clamp) return null;
     const current = currentDeployment(db, clamp.id);
-    const driverToken = current.payment ? decryptToken(current.payment.tokenCiphertext) : null;
     const vehicles = db.vehicleRecords
       .filter((record) => record.clampId === clamp.id)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -216,8 +215,11 @@ export async function clampDetail(id: string) {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map((payment) => paymentRow(db, payment))
       .filter((row): row is PaymentRow => Boolean(row));
+    // The QR token never leaves the ADMIN QR page.
+    const { qrTokenHash: _qrHash, qrTokenCiphertext: _qrCipher, ...publicClamp } = clamp;
+    void _qrHash; void _qrCipher;
     return {
-      clamp,
+      clamp: publicClamp,
       releasedByName: officerName(db, clamp.releasedBy),
       vehicles,
       payments,
@@ -234,19 +236,28 @@ export async function clampDetail(id: string) {
             simulated: current.payment.simulated,
           }
         : null,
-      driverUrl: driverToken ? `${appUrl()}/pay/${driverToken}` : null,
-      driverUrlUnavailable: false,
     };
   });
-  if (!detail || dataMode() !== "supabase") return detail;
-  try {
-    const ciphertext = await callStaffRpc<string | null>("clamp_driver_session_ciphertext", { p_clamp_id: id });
-    const token = ciphertext ? decryptToken(ciphertext) : null;
-    return { ...detail, driverUrl: token ? `${appUrl()}/pay/${token}` : null, driverUrlUnavailable: false };
-  } catch (error) {
-    if (!isMissingSupabaseRpc(error)) throw error;
-    return { ...detail, driverUrl: null, driverUrlUnavailable: true };
+  return detail;
+}
+
+/**
+ * ADMIN only: the clamp's fixed driver QR URL for printing (Migration 017).
+ * Supabase mode reads the ciphertext through admin_clamp_qr_ciphertext, which re-checks ADMIN.
+ */
+export async function clampQrUrl(id: string): Promise<{ url: string | null; unavailable: boolean }> {
+  if (dataMode() === "supabase") {
+    try {
+      const ciphertext = await callStaffRpc<string | null>("admin_clamp_qr_ciphertext", { p_clamp_id: id });
+      const token = ciphertext ? decryptToken(ciphertext) : null;
+      return { url: token ? `${appUrl()}/pay/${token}` : null, unavailable: false };
+    } catch (error) {
+      if (!isMissingSupabaseRpc(error)) throw error;
+      return { url: null, unavailable: true };
+    }
   }
+  const token = await read((db) => clampQrToken(db, id));
+  return { url: token ? `${appUrl()}/pay/${token}` : null, unavailable: false };
 }
 
 export async function vehicleDirectory(params: { q?: string; status?: string; page?: string }) {
@@ -471,10 +482,11 @@ export async function driverContext(sessionToken: string, verifiedRegistration?:
     const vehicle = db.vehicleRecords.find((item) => item.id === payment.vehicleRecordId);
     if (!clamp || !vehicle) return null;
     const officer = db.profiles.find((item) => item.id === vehicle.officerId);
+    const isCurrent = currentDeployment(db, clamp.id).vehicle?.id === vehicle.id;
     return {
       paymentId: payment.id,
       tokenHash: payment.sessionTokenHash,
-      clampStatus: clamp.status,
+      clampStatus: isCurrent ? clamp.status : ("RELEASED" as ClampStatus),
       clampCode: clamp.clampCode,
       vehicleRegistration: vehicle.vehicleRegistration,
       vehicleDetails: vehicle.vehicleDetails,

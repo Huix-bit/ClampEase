@@ -3,9 +3,9 @@
 import { useActionState } from "react";
 import { simulatedPaymentAction } from "@/lib/actions/driver";
 
-export default function SimulatedPaymentForm({ token, payer }: { token: string; payer: { name: string; phone: string; email: string } }) {
-  const action = simulatedPaymentAction.bind(null, token);
-  const [state, formAction, pending] = useActionState(action, {});
+/** Pays the fine of the plate-matched session held in this browser's cookie. */
+export default function SimulatedPaymentForm({ payer }: { payer: { name: string; phone: string; email: string } }) {
+  const [state, formAction, pending] = useActionState(simulatedPaymentAction, {});
 
   return (
     <form action={formAction} className="driver-form payment-form">

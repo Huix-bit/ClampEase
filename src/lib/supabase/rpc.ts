@@ -2,17 +2,15 @@ import "server-only";
 
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
+const MIGRATION_017_RPCS = new Set(["open_driver_session", "rotate_clamp_qr", "admin_clamp_qr_ciphertext"]);
 const MIGRATION_011_RPCS = new Set([
   "create_clamp_deployment",
   "update_clamp_deployment",
-  "reissue_driver_session",
   "settle_simulated_payment_dev_only",
   "driver_session_identity",
   "driver_session_status",
-  "verify_driver_session_for_app",
   "driver_session_context",
   "driver_receipt_ciphertext",
-  "clamp_driver_session_ciphertext",
   "admin_payment_receipt_ciphertext",
   "acknowledge_tamper_alert",
 ]);
@@ -31,6 +29,7 @@ function requiredMigration(name: string): string | null {
   if (MIGRATION_014_RPCS.has(name)) return "014";
   if (MIGRATION_015_RPCS.has(name)) return "015";
   if (MIGRATION_016_RPCS.has(name)) return "016";
+  if (MIGRATION_017_RPCS.has(name)) return "017";
   return null;
 }
 
@@ -100,6 +99,7 @@ const KNOWN_SAFE_MESSAGES = new Set([
   "Device ID can only be changed while the clamp is not deployed",
   "Only an AVAILABLE clamp can be deployed",
   "This clamp already has an open deployment",
+  "Driver request is invalid",
 ]);
 
 function sanitizeDatabaseError(name: string, code?: string, rawMessage?: string): string {

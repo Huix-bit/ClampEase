@@ -4,10 +4,9 @@ import { OpError } from "@/lib/errors";
 import { money } from "@/lib/format";
 import { alertTypeLabel } from "@/lib/labels";
 import { cleanText, displayRegistration, isEmail, isPhone, normalisePhone, normaliseRegistration } from "@/lib/registration";
-import type { AlertType, ClampInventoryRow, DatabaseShape, DeployableClamp, FineType, Payment, Profile, StaffAccountRow, StaffDirectory, StaffRole, VehicleRecord } from "@/lib/types";
+import type { AlertType, ClampInventoryRow, DatabaseShape, DeployableClamp, DriverOutcome, FineType, Payment, Profile, StaffAccountRow, StaffDirectory, StaffRole, VehicleRecord } from "@/lib/types";
 
 const SESSION_DAYS = 14;
-const MAX_FAILURES = 5;
 const MAX_LOCKOUT_LEVEL = 8;
 const BASE_LOCKOUT_MS = 15 * 60 * 1000;
 const MAX_LOCKOUT_MS = 24 * 60 * 60 * 1000;
@@ -132,8 +131,12 @@ export function addClamp(db: DatabaseShape, actorId: string, rawCode: string, ra
   if (deviceId && db.clamps.some((clamp) => clamp.deviceId === deviceId)) throw new OpError("This device ID is already assigned to another clamp");
   const stamp = now.toISOString();
   const id = randomUUID();
-  db.clamps.push({ id, clampCode: code, status: "AVAILABLE", deviceId, releasedBy: null, releasedAt: null, createdAt: stamp, updatedAt: stamp });
-  addLog(db, actorId, id, "CLAMP_ADDED", `Administrator added ${code} to the clamp inventory${deviceId ? ` with device ${deviceId}` : ""}.`, now);
+  const qrToken = newToken();
+  db.clamps.push({
+    id, clampCode: code, status: "AVAILABLE", deviceId, releasedBy: null, releasedAt: null, createdAt: stamp, updatedAt: stamp,
+    qrTokenHash: hashToken(qrToken), qrTokenCiphertext: encryptToken(qrToken),
+  });
+  addLog(db, actorId, id, "CLAMP_ADDED", `Administrator added ${code} to the clamp inventory${deviceId ? ` with device ${deviceId}` : ""} and issued its driver QR.`, now);
   return id;
 }
 
@@ -257,16 +260,20 @@ function nextCode(existing: string[], prefix: string) {
   return `${prefix}${String(next).padStart(4, "0")}`;
 }
 
+/** A hash nobody knows the preimage of: no driver session exists until a plate match. */
+function unusableSessionHash() {
+  return hashToken(newToken());
+}
+
 function createSession(db: DatabaseShape, clampId: string, vehicleId: string, amount: number, now: Date) {
-  const token = newToken();
   const year = klYear(now);
   const payment: Payment = {
     id: randomUUID(),
     clampId,
     vehicleRecordId: vehicleId,
     paymentReference: nextCode(db.payments.map((item) => item.paymentReference), `PAY-${year}-`),
-    sessionTokenHash: hashToken(token),
-    tokenCiphertext: encryptToken(token),
+    sessionTokenHash: unusableSessionHash(),
+    tokenCiphertext: "",
     receiptNumber: null,
     receiptTokenHash: null,
     receiptTokenCiphertext: null,
@@ -285,7 +292,7 @@ function createSession(db: DatabaseShape, clampId: string, vehicleId: string, am
     createdAt: now.toISOString(),
   };
   db.payments.push(payment);
-  return { payment, token };
+  return payment;
 }
 
 /**
@@ -361,9 +368,10 @@ export function updateDeployment(db: DatabaseShape, clampId: string, input: Depl
   current.vehicle.updatedAt = now.toISOString();
   current.payment.amount = amount;
   const plateChanged = previousPlate !== fields.registration;
-  if (plateChanged) reissueSession(db, clamp.id, actorId, now);
+  // A corrected plate ends any driver session opened with the old plate.
+  if (plateChanged) current.payment.sessionTokenHash = unusableSessionHash();
   addLog(db, actorId, clamp.id, "DEPLOYMENT_UPDATED",
-    `Updated the unpaid deployment for ${clamp.clampCode}.${plateChanged ? " Registration changed; the previous driver QR link no longer works." : ""}`, now);
+    `Updated the unpaid deployment for ${clamp.clampCode}.${plateChanged ? " Registration changed; any open driver session was ended." : ""}`, now);
 }
 
 export function recordLock(db: DatabaseShape, clampId: string, actorId: string | null, source: "officer" | "device", now = new Date()) {
@@ -383,23 +391,99 @@ export function recordLock(db: DatabaseShape, clampId: string, actorId: string |
   addLog(db, actorId, clamp.id, action, description, now);
 }
 
-export function reissueSession(db: DatabaseShape, clampId: string, actorId: string, now = new Date()) {
+/** Local-mode counterpart of `rotate_clamp_qr` (Migration 017): ADMIN issues or rotates the fixed clamp QR. */
+export function rotateClampQr(db: DatabaseShape, actorId: string, clampId: string, now = new Date()) {
   const clamp = db.clamps.find((item) => item.id === clampId);
-  if (!clamp) throw new OpError("Clamp record was not found.");
-  const current = currentDeployment(db, clamp.id);
-  if (!current.payment || !current.vehicle) throw new OpError("There is no payment session to reissue.");
-  if (current.payment.paymentStatus === "PAID") throw new OpError("A paid session cannot be reissued.");
-  if (clamp.status === "RELEASED" || clamp.status === "PAID_AWAITING_REMOVAL") {
-    throw new OpError("This clamp is not waiting for a new driver session.");
-  }
+  if (!clamp) throw new OpError("Clamp record was not found");
+  const hadToken = Boolean(clamp.qrTokenHash);
   const token = newToken();
-  current.payment.sessionTokenHash = hashToken(token);
-  current.payment.tokenCiphertext = encryptToken(token);
-  current.payment.paymentStatus = "PENDING";
-  current.payment.failedAttempts = 0;
-  current.payment.lockedUntil = null;
-  current.payment.expiresAt = new Date(now.getTime() + SESSION_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  addLog(db, actorId, clamp.id, "SESSION_REISSUED", `Issued a new QR session for ${clamp.clampCode}. The previous driver link no longer works.`, now);
+  clamp.qrTokenHash = hashToken(token);
+  clamp.qrTokenCiphertext = encryptToken(token);
+  clamp.updatedAt = now.toISOString();
+  addLog(db, actorId, clamp.id, hadToken ? "CLAMP_QR_ROTATED" : "CLAMP_QR_ISSUED",
+    hadToken ? `Administrator rotated the driver QR for ${clamp.clampCode}. The previous QR no longer works.` : `Administrator issued a driver QR for ${clamp.clampCode}.`, now);
+}
+
+export function clampQrToken(db: DatabaseShape, clampId: string) {
+  const clamp = db.clamps.find((item) => item.id === clampId);
+  return clamp?.qrTokenCiphertext ? decryptToken(clamp.qrTokenCiphertext) : null;
+}
+
+const DRIVER_WINDOW_MS = 15 * 60 * 1000;
+const DRIVER_DECAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Local-mode counterpart of `open_driver_session` (Migration 017). Matches the plate
+ * against the CURRENT deployment of a LOCKED / PAID_AWAITING_REMOVAL clamp only;
+ * every other case is the same NO_MATCH. Failures count per client key (browser
+ * cookie: 5, IP: 20 per 15 minutes) with escalating locks, never per clamp.
+ */
+export function openDriverSession(
+  db: DatabaseShape,
+  input: { clampToken: string | null; clampCode: string | null; registration: string; clientKeys: string[]; sessionTokenHash: string },
+  now = new Date(),
+): { outcome: DriverOutcome; paymentId: string | null } {
+  if (!input.clientKeys.length || input.clientKeys.some((key) => !/^[ci]:[0-9a-f]{64}$/.test(key)) || !input.clientKeys.some((key) => key.startsWith("c:"))) {
+    throw new OpError("Driver request is invalid");
+  }
+  const limits = (db.driverAttempts ??= {});
+  const nowMs = now.getTime();
+  let locked = false;
+  for (const key of input.clientKeys) {
+    const row = (limits[key] ??= { failedAttempts: 0, windowStartedAt: null, lockedUntil: null, lockLevel: 0, lastFailedAt: null });
+    if (row.lastFailedAt && Date.parse(row.lastFailedAt) < nowMs - DRIVER_DECAY_MS) {
+      Object.assign(row, { failedAttempts: 0, windowStartedAt: null, lockedUntil: null, lockLevel: 0 });
+    } else if (row.lockedUntil && Date.parse(row.lockedUntil) > nowMs) {
+      locked = true;
+    } else if (row.lockedUntil) {
+      Object.assign(row, { lockedUntil: null, failedAttempts: 0, windowStartedAt: now.toISOString() });
+    } else if (!row.windowStartedAt || Date.parse(row.windowStartedAt) + DRIVER_WINDOW_MS <= nowMs) {
+      Object.assign(row, { failedAttempts: 0, windowStartedAt: now.toISOString() });
+    }
+  }
+  if (locked) return { outcome: "LOCKED", paymentId: null };
+
+  const clamp = input.clampToken
+    ? db.clamps.find((item) => item.qrTokenHash && sameValue(item.qrTokenHash, hashToken(input.clampToken!)))
+    : input.clampCode ? db.clamps.find((item) => item.clampCode === input.clampCode!.trim().toUpperCase()) : undefined;
+  const entered = normaliseRegistration(input.registration);
+  let payment: Payment | null = null;
+  if (clamp && (clamp.status === "LOCKED" || clamp.status === "PAID_AWAITING_REMOVAL") && /^[A-Z0-9]{2,12}$/.test(entered)) {
+    const current = currentDeployment(db, clamp.id);
+    if (current.vehicle && current.payment && sameValue(current.vehicle.vehicleRegistrationNormalized, entered)) payment = current.payment;
+  }
+
+  if (!clamp || !payment) {
+    for (const key of input.clientKeys) {
+      const row = limits[key];
+      const threshold = key.startsWith("c:") ? 5 : 20;
+      row.lastFailedAt = now.toISOString();
+      if (row.failedAttempts + 1 >= threshold) {
+        row.lockLevel = Math.min(row.lockLevel + 1, MAX_LOCKOUT_LEVEL);
+        row.lockedUntil = new Date(nowMs + lockoutMs(row.lockLevel)).toISOString();
+        row.failedAttempts = 0;
+        row.windowStartedAt = now.toISOString();
+        locked = true;
+      } else {
+        row.failedAttempts += 1;
+      }
+    }
+    if (locked) {
+      addLog(db, null, null, "VERIFICATION_LOCKED", "A driver client was locked out after repeated incorrect plate attempts.", now);
+      return { outcome: "LOCKED", paymentId: null };
+    }
+    return { outcome: "NO_MATCH", paymentId: null };
+  }
+
+  for (const key of input.clientKeys) {
+    if (key.startsWith("c:")) Object.assign(limits[key], { failedAttempts: 0, lockedUntil: null, lockLevel: 0, windowStartedAt: null });
+  }
+  expirePaymentIfNeeded(db, payment, now);
+  // Re-key the session: only this browser holds the new token.
+  payment.sessionTokenHash = input.sessionTokenHash;
+  payment.tokenCiphertext = "";
+  addLog(db, null, clamp.id, "DRIVER_VERIFIED", `Vehicle registration was verified for ${payment.paymentReference}.`, now);
+  return { outcome: "MATCH", paymentId: payment.id };
 }
 
 /**
@@ -623,60 +707,6 @@ export function assertVerificationOpen(db: DatabaseShape, payment: Payment, now 
   if (payment.paymentStatus === "EXPIRED") {
     throw new OpError("This payment link has expired. Please contact the officer on site.");
   }
-}
-
-export function verifyRegistration(db: DatabaseShape, sessionToken: string, enteredRegistration: string, now = new Date()) {
-  const payment = paymentBySessionToken(db, sessionToken);
-  if (!payment) throw new OpError("This payment link is invalid or has expired.");
-
-  if (payment.lockedUntil && new Date(payment.lockedUntil).getTime() > now.getTime()) {
-    return { paymentId: null, error: activeLockMessage(payment, now) };
-  }
-
-  // An elapsed lockout is cleared, but the escalation level is retained for the
-  // life of the payment session so repeat attempts keep receiving longer locks.
-  if (payment.lockedUntil) {
-    payment.lockedUntil = null;
-    payment.failedAttempts = 0;
-  }
-
-  if (expirePaymentIfNeeded(db, payment, now) || payment.paymentStatus === "EXPIRED") {
-    return { paymentId: null, error: "This payment link has expired. Please contact the officer on site." };
-  }
-
-  const vehicle = db.vehicleRecords.find((record) => record.id === payment.vehicleRecordId);
-  if (!vehicle) throw new OpError("This payment link is invalid or has expired.");
-
-  const entered = normaliseRegistration(enteredRegistration);
-  if (!sameValue(entered, vehicle.vehicleRegistrationNormalized)) {
-    payment.failedAttempts += 1;
-
-    if (payment.failedAttempts >= MAX_FAILURES) {
-      const level = Math.min((payment.verificationLockLevel ?? 0) + 1, MAX_LOCKOUT_LEVEL);
-      const duration = lockoutMs(level);
-      payment.failedAttempts = 0;
-      payment.verificationLockLevel = level;
-      payment.lockedUntil = new Date(now.getTime() + duration).toISOString();
-      addLog(
-        db,
-        null,
-        payment.clampId,
-        "VERIFICATION_LOCKED",
-        `Vehicle verification locked for ${lockoutLabel(duration)} after repeated incorrect attempts on ${payment.paymentReference} (escalation level ${level}).`,
-        now,
-      );
-      return { paymentId: null, error: `Too many incorrect attempts. Please wait ${lockoutLabel(duration)} and try again.` };
-    }
-
-    addLog(db, null, payment.clampId, "VERIFICATION_FAILED", `Incorrect vehicle verification attempt on ${payment.paymentReference}. The entered number was not stored.`, now);
-    return { paymentId: null, error: "The vehicle registration number does not match our records. Please check and try again." };
-  }
-
-  payment.failedAttempts = 0;
-  payment.lockedUntil = null;
-  payment.verificationLockLevel = 0;
-  addLog(db, null, payment.clampId, "DRIVER_VERIFIED", `Vehicle registration was verified for ${payment.paymentReference}.`, now);
-  return { paymentId: payment.id, error: null };
 }
 
 export function savePayer(db: DatabaseShape, sessionToken: string, input: { fullName: string; phone: string; email: string }, now = new Date()) {

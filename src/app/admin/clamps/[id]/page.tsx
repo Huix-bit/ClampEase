@@ -1,15 +1,12 @@
 import Link from "next/link";
-import Image from "next/image";
 import { notFound } from "next/navigation";
-import QRCode from "qrcode";
-import { ArrowLeft, RefreshCw } from "lucide-react";
+import { ArrowLeft, QrCode } from "lucide-react";
 import { requireOfficer } from "@/lib/auth";
-import { reissueDriverSessionAction, updateDeploymentAction } from "@/lib/actions/clamps";
+import { updateDeploymentAction } from "@/lib/actions/clamps";
 import { clampDetail, deploymentOptions } from "@/lib/queries";
 import { formatDate, formatDateTime, formatRM } from "@/lib/format";
 import AdminNavigation from "../../AdminNavigation";
 import DeploymentForm from "../DeploymentForm";
-import QrActions from "../QrActions";
 import PhysicalLockForm from "../PhysicalLockForm";
 import RedeployForm from "../RedeployForm";
 
@@ -23,8 +20,6 @@ export default async function ClampDetailsPage({ params }: { params: Promise<{ i
   // Deployment edits and physical LOCK are OFFICER duties (Migration 016); ADMIN views read-only.
   const isOfficer = officer.role === "OFFICER";
   const canEdit = isOfficer && Boolean(vehicle && payment && (payment.status === "PENDING" || payment.status === "FAILED") && detail.clamp.status !== "PAID_AWAITING_REMOVAL" && detail.clamp.status !== "RELEASED");
-  const canReissue = Boolean(payment && payment.status !== "PAID" && detail.clamp.status !== "PAID_AWAITING_REMOVAL" && detail.clamp.status !== "RELEASED");
-  const qrImage = detail.driverUrl ? await QRCode.toDataURL(detail.driverUrl, { width: 320, margin: 2, errorCorrectionLevel: "M" }) : null;
 
   return (
     <main className="admin-page">
@@ -52,12 +47,8 @@ export default async function ClampDetailsPage({ params }: { params: Promise<{ i
 
           <section className="admin-section qr-section">
             <div className="section-heading"><div><h2>Driver QR code</h2></div></div>
-            {qrImage ? <>
-              <Image className="qr-image" src={qrImage} alt={`Secure driver payment QR for ${detail.clamp.clampCode}`} width={240} height={240} unoptimized />
-              <p className="qr-caption">The QR contains a private session link only. Fine information requires registration verification.</p>
-              <QrActions image={qrImage} clampCode={detail.clamp.clampCode} />
-              {canReissue && !detail.driverUrlUnavailable && <form action={reissueDriverSessionAction.bind(null, detail.clamp.id)} className="qr-reissue-form"><button className="secondary-button" type="submit"><RefreshCw size={15} /> Regenerate QR session</button><small>Regenerating immediately invalidates the previous QR link.</small></form>}
-            </> : <p className="empty-state">{detail.driverUrlUnavailable ? "Driver QR display requires Migration 011. No local data was used." : "No driver session has been created for this deployment."}</p>}
+            <p className="qr-caption">This clamp carries one fixed QR label. Drivers scan it (or enter the Clamp ID at /pay) and confirm their registration; only the vehicle of the current deployment can see this fine. Deployments do not create or print QR codes.</p>
+            {officer.role === "ADMIN" && <Link className="small-action qr-download" href={`/admin/clamps/${detail.clamp.id}/qr`}><QrCode size={15} /> View, print or rotate QR</Link>}
           </section>
         </div>
 

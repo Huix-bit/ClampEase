@@ -27,7 +27,8 @@ select is(
 -- ---------------------------------------------------------------------------
 select ok((select prosecdef from pg_proc where oid = 'public.provision_staff_member(text,text,text)'::regprocedure), 'provision_staff_member is SECURITY DEFINER');
 select ok((select prosecdef from pg_proc where oid = 'public.revoke_staff_member(text)'::regprocedure), 'revoke_staff_member is SECURITY DEFINER');
-select ok((select prosecdef from pg_proc where oid = 'public.verify_driver_session(text,text)'::regprocedure), 'verify_driver_session is SECURITY DEFINER');
+-- Migration 017 replaced verify_driver_session with open_driver_session (same normalisation path).
+select ok(to_regprocedure('public.verify_driver_session(text,text)') is null and (select prosecdef from pg_proc where oid = 'public.open_driver_session(text,text,text,text[],text)'::regprocedure), 'verify_driver_session was superseded by SECURITY DEFINER open_driver_session');
 select ok((select prosecdef from pg_proc where oid = 'public.redeploy_clamp(uuid)'::regprocedure), 'redeploy_clamp is SECURITY DEFINER');
 select ok(not (select prosecdef from pg_proc where oid = 'clampease_private.normalise_staff_name(text,text)'::regprocedure), 'normalise_staff_name stays SECURITY INVOKER');
 select is((select provolatile::text from pg_proc where oid = 'clampease_private.normalise_staff_name(text,text)'::regprocedure), 'i', 'normalise_staff_name stays IMMUTABLE');
@@ -35,7 +36,7 @@ select is((select provolatile::text from pg_proc where oid = 'clampease_private.
 select is((select proconfig from pg_proc where oid = 'clampease_private.normalise_staff_name(text,text)'::regprocedure), array['search_path=""'], 'normalise_staff_name keeps an empty search_path');
 select is((select proconfig from pg_proc where oid = 'public.provision_staff_member(text,text,text)'::regprocedure), array['search_path=""'], 'provision_staff_member keeps an empty search_path');
 select is((select proconfig from pg_proc where oid = 'public.revoke_staff_member(text)'::regprocedure), array['search_path=""'], 'revoke_staff_member keeps an empty search_path');
-select is((select proconfig from pg_proc where oid = 'public.verify_driver_session(text,text)'::regprocedure), array['search_path=""'], 'verify_driver_session keeps an empty search_path');
+select is((select proconfig from pg_proc where oid = 'public.open_driver_session(text,text,text,text[],text)'::regprocedure), array['search_path=""'], 'open_driver_session keeps an empty search_path');
 select is((select proconfig from pg_proc where oid = 'public.redeploy_clamp(uuid)'::regprocedure), array['search_path=""'], 'redeploy_clamp keeps an empty search_path');
 
 select is(
@@ -43,7 +44,7 @@ select is(
    where oid in ('clampease_private.normalise_staff_name(text,text)'::regprocedure,
                  'public.provision_staff_member(text,text,text)'::regprocedure,
                  'public.revoke_staff_member(text)'::regprocedure,
-                 'public.verify_driver_session(text,text)'::regprocedure,
+                 'public.open_driver_session(text,text,text,text[],text)'::regprocedure,
                  'public.redeploy_clamp(uuid)'::regprocedure)
      and proowner = (select oid from pg_roles where rolname = 'postgres')),
   5,
@@ -68,10 +69,10 @@ select is(has_function_privilege('anon', 'public.revoke_staff_member(text)', 'EX
 select is(has_function_privilege('authenticated', 'public.revoke_staff_member(text)', 'EXECUTE'), false, 'authenticated cannot execute revoke_staff_member');
 select is(has_function_privilege('service_role', 'public.revoke_staff_member(text)', 'EXECUTE'), true, 'service_role can execute revoke_staff_member');
 
-select is(has_function_privilege('public', 'public.verify_driver_session(text,text)', 'EXECUTE'), false, 'PUBLIC cannot execute verify_driver_session');
-select is(has_function_privilege('anon', 'public.verify_driver_session(text,text)', 'EXECUTE'), true, 'anon can execute verify_driver_session');
-select is(has_function_privilege('authenticated', 'public.verify_driver_session(text,text)', 'EXECUTE'), true, 'authenticated can execute verify_driver_session');
-select is(has_function_privilege('service_role', 'public.verify_driver_session(text,text)', 'EXECUTE'), false, 'service_role has no direct verify_driver_session grant');
+select is(has_function_privilege('public', 'public.open_driver_session(text,text,text,text[],text)', 'EXECUTE'), false, 'PUBLIC cannot execute open_driver_session');
+select is(has_function_privilege('anon', 'public.open_driver_session(text,text,text,text[],text)', 'EXECUTE'), true, 'anon can execute open_driver_session');
+select is(has_function_privilege('authenticated', 'public.open_driver_session(text,text,text,text[],text)', 'EXECUTE'), true, 'authenticated can execute open_driver_session');
+select is(has_function_privilege('service_role', 'public.open_driver_session(text,text,text,text[],text)', 'EXECUTE'), false, 'service_role has no direct open_driver_session grant');
 
 select is(has_function_privilege('public', 'public.redeploy_clamp(uuid)', 'EXECUTE'), false, 'PUBLIC cannot execute redeploy_clamp');
 select is(has_function_privilege('anon', 'public.redeploy_clamp(uuid)', 'EXECUTE'), false, 'anon cannot execute redeploy_clamp');
@@ -186,16 +187,16 @@ select throws_ok($$select public.redeploy_clamp('f1000000-0000-4000-8000-0000000
 reset role;
 
 -- ---------------------------------------------------------------------------
--- verify_driver_session (anon): the registration normalisation path.
+-- open_driver_session (anon, Migration 017): the registration normalisation path.
 -- ---------------------------------------------------------------------------
 set local role anon;
-select is((select count(*)::int from public.verify_driver_session(repeat('k', 43), 'XX 0000')), 0, 'a wrong registration returns no session details');
-select is((select count(*)::int from public.verify_driver_session(repeat('k', 43), 'co-4321')), 1, 'a matching registration is normalised and returns the session');
-select is((select count(*)::int from public.verify_driver_session(repeat('k', 43), null)), 0, 'a NULL registration returns nothing');
+select is((select outcome from public.open_driver_session(null, 'COAL-LOCK-02', 'XX 0000', array['c:' || repeat('1', 64)], repeat('2', 64))), 'NO_MATCH', 'a wrong registration opens no session');
+select is((select outcome from public.open_driver_session(null, ' coal-lock-02 ', 'co-4321', array['c:' || repeat('1', 64)], repeat('3', 64))), 'MATCH', 'a matching registration is normalised and opens the session');
+select is((select outcome from public.open_driver_session(null, 'COAL-LOCK-02', null, array['c:' || repeat('1', 64)], repeat('4', 64))), 'NO_MATCH', 'a NULL registration opens nothing');
 reset role;
 
-select is((select failed_attempts from public.payments where id = 'f3000000-0000-4000-8000-000000000002'), 0, 'a successful verification resets failed attempts');
-select is((select count(*)::int from public.activity_logs where action = 'VERIFICATION_FAILED' and clamp_id = 'f1000000-0000-4000-8000-000000000002'), 1, 'the failed attempt was audited');
+select is((select failed_attempts from clampease_private.driver_attempt_limits where client_key = 'c:' || repeat('1', 64)), 1, 'failures count against the client key (the match reset the earlier one)');
+select is((select failed_attempts from public.payments where id = 'f3000000-0000-4000-8000-000000000002'), 0, 'failed attempts are no longer counted on the payment');
 select is((select count(*)::int from public.activity_logs where action = 'DRIVER_VERIFIED' and clamp_id = 'f1000000-0000-4000-8000-000000000002'), 1, 'the successful verification was audited');
 
 -- ---------------------------------------------------------------------------

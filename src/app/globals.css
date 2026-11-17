@@ -801,6 +801,20 @@ a:focus-visible {
   font-weight: 600;
 }
 
+.qr-label {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+
+.qr-label figcaption {
+  color: var(--navy);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 2px;
+}
+
 .section-note {
   max-width: 760px;
   margin: 0 0 16px;

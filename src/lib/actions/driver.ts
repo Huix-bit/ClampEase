@@ -1,66 +1,89 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { OpError, rethrowIfRedirect } from "@/lib/errors";
-import { commit } from "@/lib/db/engine";
-import { completeSimulatedPayment, failSimulatedPayment, savePayer, verifyRegistration } from "@/lib/db/logic";
+import { commit, dataMode } from "@/lib/db/engine";
+import { completeSimulatedPayment, failSimulatedPayment, openDriverSession, savePayer } from "@/lib/db/logic";
 import { openVerifiedDriver } from "@/lib/driver";
-import { setDriverVerification } from "@/lib/auth";
+import { driverClientId, setDriverSession } from "@/lib/auth";
 import { tooManyAttempts } from "@/lib/rate-limit";
-import { dataMode } from "@/lib/db/engine";
 import { encryptToken, hashToken, newToken } from "@/lib/crypto";
 import { callStaffRpc, isMissingSupabaseRpc, isSupabaseDatabaseError } from "@/lib/supabase/rpc";
-import { getDriverSessionStatus } from "@/lib/queries";
 import { normalisePhone } from "@/lib/registration";
-import type { ActionState } from "@/lib/types";
+import type { ActionState, DriverOutcome } from "@/lib/types";
 
-const VERIFY_WINDOW_MS = 10 * 60 * 1000;
-const VERIFY_MAX_ATTEMPTS = 12;
+const DRIVER_SESSION_PATH = "/pay/session";
 const MAX_REGISTRATION_LENGTH = 20;
+const MAX_CLAMP_CODE_LENGTH = 40;
+const QR_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
-export async function verifyVehicleAction(sessionToken: string, _previous: ActionState, formData: FormData): Promise<ActionState> {
-  // Application-level throttle keyed on the session token. The database also
-  // enforces a rolling window with escalating lockouts, so a caller cannot bypass
-  // the limit by hitting PostgREST directly.
-  if (tooManyAttempts(`verify:${hashToken(sessionToken)}`, VERIFY_MAX_ATTEMPTS, VERIFY_WINDOW_MS)) {
-    return { error: "Too many verification attempts. Please wait a few minutes and try again." };
-  }
+/** One message for every non-match, so the form never reveals whether a clamp is deployed or whose car it holds. */
+const NO_MATCH = "No matching fine was found. Check the clamp and registration number, or contact the officer on site.";
+const LOCKED = "Too many attempts from this device. Please wait before trying again, or contact the officer on site.";
 
+/** Client keys for the per-client attempt limit: this browser (cookie) and its IP. Never the clamp. */
+async function clientKeys() {
+  const cookieId = await driverClientId();
+  const headerList = await headers();
+  const ip = (headerList.get("x-forwarded-for")?.split(",")[0] || headerList.get("x-real-ip") || "unknown").trim();
+  return { cookieKey: `c:${hashToken(`driver-client:${cookieId}`)}`, ipKey: `i:${hashToken(`driver-ip:${ip}`)}` };
+}
+
+/**
+ * Driver entry point for a scanned clamp QR (`clampToken`) or the typed Clamp ID
+ * fallback (`clampToken === null`). On a plate match the database re-keys the
+ * current deployment's session to a fresh token held only in this browser's
+ * HttpOnly cookie, and the driver continues at /pay/session.
+ */
+export async function openDriverSessionAction(clampToken: string | null, _previous: ActionState, formData: FormData): Promise<ActionState> {
   const registration = String(formData.get("registration") || "");
-  if (registration.length > MAX_REGISTRATION_LENGTH) {
-    return { error: "Enter a valid vehicle registration number." };
-  }
+  const clampCode = clampToken === null ? String(formData.get("clampCode") || "").trim() : null;
+  if (!registration.trim() || registration.length > MAX_REGISTRATION_LENGTH) return { error: "Enter the vehicle registration number." };
+  if (clampToken === null && (!clampCode || clampCode.length > MAX_CLAMP_CODE_LENGTH)) return { error: "Enter the Clamp ID printed on the clamp." };
 
   try {
-    const result = dataMode() === "supabase"
-      ? await (async () => {
-          const paymentId = await callStaffRpc<string | null>("verify_driver_session_for_app", {
-            p_session_token: sessionToken, p_vehicle_registration: registration,
-          }, "write");
-          return { paymentId: paymentId || null, error: paymentId ? null : "Vehicle verification failed." };
-        })()
-      : await commit((db) => verifyRegistration(db, sessionToken, registration));
-    if (!result.paymentId) {
-      if (dataMode() === "supabase" && await getDriverSessionStatus(sessionToken) === "EXPIRED") {
-        return { error: "This payment link has expired. Please contact the officer on site." };
-      }
-      return { error: result.error || "Vehicle verification failed. Please try again." };
+    const keys = await clientKeys();
+    // In-process first line of defence; the database enforces the same per-client limits.
+    if (tooManyAttempts(`driver:${keys.cookieKey}`, 8, 15 * 60 * 1000) || tooManyAttempts(`driver:${keys.ipKey}`, 30, 15 * 60 * 1000)) {
+      return { error: LOCKED };
     }
-    await setDriverVerification(result.paymentId, sessionToken, registration);
-    redirect(`/pay/${encodeURIComponent(sessionToken)}`);
+    const token = clampToken && QR_TOKEN.test(clampToken) ? clampToken : null;
+    if (clampToken !== null && !token) return { error: NO_MATCH };
+
+    const sessionToken = newToken();
+    const input = {
+      clampToken: token, clampCode, registration,
+      clientKeys: [keys.cookieKey, keys.ipKey], sessionTokenHash: hashToken(sessionToken),
+    };
+    const result: { outcome: DriverOutcome; paymentId: string | null } = dataMode() === "supabase"
+      ? await (async () => {
+          const rows = await callStaffRpc<Array<{ outcome: DriverOutcome; payment_id: string | null }>>("open_driver_session", {
+            p_clamp_token: input.clampToken, p_clamp_code: input.clampCode, p_registration: input.registration,
+            p_client_keys: input.clientKeys, p_session_token_hash: input.sessionTokenHash,
+          }, "write");
+          return { outcome: rows?.[0]?.outcome ?? "NO_MATCH", paymentId: rows?.[0]?.payment_id ?? null };
+        })()
+      : await commit((db) => openDriverSession(db, input));
+
+    if (result.outcome === "LOCKED") return { error: LOCKED };
+    if (result.outcome !== "MATCH" || !result.paymentId) return { error: NO_MATCH };
+    await setDriverSession(result.paymentId, sessionToken, registration);
+    redirect(DRIVER_SESSION_PATH);
   } catch (error) {
     rethrowIfRedirect(error);
     if (isMissingSupabaseRpc(error)) return { error: error.userMessage };
     if (error instanceof OpError) return { error: error.message };
-    if (isSupabaseDatabaseError(error)) return { error: error.userMessage };
+    if (isSupabaseDatabaseError(error)) return { error: "Vehicle verification is unavailable right now. Please try again." };
     return { error: "Vehicle verification is unavailable right now. Please try again." };
   }
 }
 
-export async function simulatedPaymentAction(sessionToken: string, _previous: ActionState, formData: FormData): Promise<ActionState> {
+export async function simulatedPaymentAction(_previous: ActionState, formData: FormData): Promise<ActionState> {
   try {
-    const verified = await openVerifiedDriver(sessionToken);
-    if (verified.kind !== "verified") return { error: "Verify the vehicle registration before continuing." };
+    const verified = await openVerifiedDriver();
+    if (verified.kind !== "verified") return { error: "Your session has ended. Scan the clamp QR and enter your registration again." };
+    const { sessionToken } = verified;
 
     const outcome = String(formData.get("outcome") || "");
     if (outcome !== "paid" && outcome !== "failed") return { error: "Choose a payment simulation result." };
@@ -86,7 +109,7 @@ export async function simulatedPaymentAction(sessionToken: string, _previous: Ac
       if (outcome === "paid") completeSimulatedPayment(db, sessionToken);
       else failSimulatedPayment(db, sessionToken);
     });
-    redirect(`/pay/${encodeURIComponent(sessionToken)}`);
+    redirect(DRIVER_SESSION_PATH);
   } catch (error) {
     rethrowIfRedirect(error);
     if (isMissingSupabaseRpc(error)) return { error: error.userMessage };

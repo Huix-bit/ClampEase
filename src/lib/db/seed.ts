@@ -1,9 +1,9 @@
 import "server-only";
 import bcrypt from "bcryptjs";
 import { randomUUID } from "crypto";
-import { decryptToken } from "@/lib/crypto";
+import { decryptToken, hashToken, newToken } from "@/lib/crypto";
 import { todayInKualaLumpur } from "@/lib/format";
-import type { DatabaseShape, Profile } from "@/lib/types";
+import type { DatabaseShape, Payment, Profile } from "@/lib/types";
 import { addClamp, confirmRemoval, deployClamp, failSimulatedPayment, paymentForVehicle, sampleFineTypes, savePayer, completeSimulatedPayment, latestVehicle, recordLock } from "@/lib/db/logic";
 
 export const DEMO_PASSWORD = "ClampEase#2026";
@@ -77,14 +77,20 @@ export async function createSeed() {
     recordLock(db, clamp.id, item.officer, "officer", new Date(item.when.getTime() + 15 * 60 * 1000));
   }
 
+  // Seed-only stand-in for a plate-matched driver session (Migration 017 issues none at deployment).
+  const seedSession = (payment: Payment) => {
+    const token = newToken();
+    payment.sessionTokenHash = hashToken(token);
+    return token;
+  };
+
   const paid = (code: string, payer: { fullName: string; phone: string; email: string }, when: Date) => {
     const clamp = db.clamps.find((record) => record.clampCode === code);
     if (!clamp) return;
     const vehicle = latestVehicle(db, clamp.id);
     const payment = vehicle ? paymentForVehicle(db, vehicle.id) : null;
     if (!payment) return;
-    const token = decryptToken(payment.tokenCiphertext);
-    if (!token) return;
+    const token = seedSession(payment);
     savePayer(db, token, payer, when);
     completeSimulatedPayment(db, token, when);
   };
@@ -97,7 +103,7 @@ export async function createSeed() {
   const failedClamp = db.clamps.find((record) => record.clampCode === "CE-CLP-006");
   const failedVehicle = failedClamp ? latestVehicle(db, failedClamp.id) : null;
   const failedPayment = failedVehicle ? paymentForVehicle(db, failedVehicle.id) : null;
-  const failedToken = failedPayment ? decryptToken(failedPayment.tokenCiphertext) : null;
+  const failedToken = failedPayment ? seedSession(failedPayment) : null;
   if (failedToken) {
     savePayer(db, failedToken, { fullName: "Lim Wei Jian", phone: "0162233445", email: "" }, daysAgo(3));
     failSimulatedPayment(db, failedToken, daysAgo(3));
@@ -145,8 +151,7 @@ export async function createSeed() {
   }
 
   const demoClamp = db.clamps.find((record) => record.clampCode === "CE-CLP-001");
-  const demoVehicle = demoClamp ? latestVehicle(db, demoClamp.id) : null;
-  const demoPayment = demoVehicle ? paymentForVehicle(db, demoVehicle.id) : null;
-  const demoToken = demoPayment ? decryptToken(demoPayment.tokenCiphertext) : null;
+  // The demo link is the clamp's fixed driver QR; the driver then enters the plate.
+  const demoToken = demoClamp?.qrTokenCiphertext ? decryptToken(demoClamp.qrTokenCiphertext) : null;
   return { db, demoToken, demoPlate: "ABC 1234", demoClamp: "CE-CLP-001" };
 }
