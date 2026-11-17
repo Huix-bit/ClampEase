@@ -23,6 +23,33 @@ export interface Profile {
   notifyTelegram: boolean;
   createdAt: string;
   updatedAt: string;
+  /** Local demo mode only: set when an ADMIN revokes staff access. */
+  revokedAt?: string | null;
+}
+
+/** Local demo mode only: a signed-up account waiting for ADMIN approval. */
+export interface PendingStaffAccount {
+  id: string;
+  fullName: string;
+  email: string;
+  passwordHash: string;
+  emailConfirmed: boolean;
+  createdAt: string;
+}
+
+/** One row in the ADMIN staff directory (pending accounts have no role). */
+export interface StaffAccountRow {
+  userId: string;
+  email: string;
+  fullName: string | null;
+  role: StaffRole | null;
+  emailConfirmed: boolean;
+  createdAt: string;
+}
+
+export interface StaffDirectory {
+  pending: StaffAccountRow[];
+  staff: StaffAccountRow[];
 }
 
 export interface Clamp {
@@ -115,6 +142,7 @@ export interface DatabaseShape {
   tamperAlerts: TamperAlert[];
   activityLogs: ActivityLog[];
   settings: SystemSettings;
+  pendingStaff?: PendingStaffAccount[];
 }
 
 export type PublicOfficer = Omit<Profile, "passwordHash">;

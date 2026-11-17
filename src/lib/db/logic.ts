@@ -4,7 +4,7 @@ import { OpError } from "@/lib/errors";
 import { money } from "@/lib/format";
 import { alertTypeLabel } from "@/lib/labels";
 import { cleanText, displayRegistration, isEmail, isPhone, normalisePhone, normaliseRegistration } from "@/lib/registration";
-import type { AlertType, DatabaseShape, Payment, Profile, VehicleRecord } from "@/lib/types";
+import type { AlertType, DatabaseShape, Payment, Profile, StaffAccountRow, StaffDirectory, StaffRole, VehicleRecord } from "@/lib/types";
 
 const SESSION_DAYS = 14;
 const MAX_FAILURES = 5;
@@ -367,6 +367,69 @@ export function markAvailable(db: DatabaseShape, clampId: string, actorId: strin
     `Redeployed ${clamp.clampCode}: cleared release metadata (previously released ${releasedAt}) and revoked ${revoked} stale unpaid driver session(s). Historical deployments and paid receipts were preserved.`,
     now,
   );
+}
+
+/** Local-mode counterpart of the Migration 014 staff listing RPCs. */
+export function localStaffDirectory(db: DatabaseShape): StaffDirectory {
+  const pending: StaffAccountRow[] = [
+    ...(db.pendingStaff ?? []).map((account) => ({
+      userId: account.id, email: account.email, fullName: account.fullName, role: null,
+      emailConfirmed: account.emailConfirmed, createdAt: account.createdAt,
+    })),
+    ...db.profiles.filter((profile) => profile.revokedAt).map((profile) => ({
+      userId: profile.id, email: profile.email, fullName: profile.fullName, role: null,
+      emailConfirmed: true, createdAt: profile.createdAt,
+    })),
+  ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const staff: StaffAccountRow[] = db.profiles
+    .filter((profile) => !profile.revokedAt)
+    .map((profile) => ({
+      userId: profile.id, email: profile.email, fullName: profile.fullName, role: profile.role,
+      emailConfirmed: true, createdAt: profile.createdAt,
+    }))
+    .sort((a, b) => (a.role || "").localeCompare(b.role || "") || a.email.localeCompare(b.email));
+  return { pending, staff };
+}
+
+/** Local-mode counterpart of `approve_staff_member` (Migration 014), with the same rules. */
+export function approveStaff(db: DatabaseShape, actorId: string, userId: string, role: StaffRole, now = new Date()) {
+  if (userId === actorId && role !== "ADMIN") throw new OpError("You cannot remove your own administrator role");
+  const pendingIndex = (db.pendingStaff ?? []).findIndex((account) => account.id === userId);
+  if (pendingIndex >= 0) {
+    const account = db.pendingStaff![pendingIndex];
+    if (!account.emailConfirmed) throw new OpError("The account email address has not been confirmed");
+    db.pendingStaff!.splice(pendingIndex, 1);
+    db.profiles.push({
+      id: account.id, fullName: account.fullName, email: account.email, role, passwordHash: account.passwordHash,
+      notifyTelegram: false, createdAt: account.createdAt, updatedAt: now.toISOString(), revokedAt: null,
+    });
+    addLog(db, actorId, null, "STAFF_APPROVED", `Administrator approved ${account.email} as ${role}.`, now);
+    return;
+  }
+  const profile = db.profiles.find((item) => item.id === userId);
+  if (!profile) throw new OpError("Staff account was not found");
+  const current = profile.revokedAt ? null : profile.role;
+  if (current === role) return;
+  profile.role = role;
+  profile.revokedAt = null;
+  profile.updatedAt = now.toISOString();
+  addLog(
+    db, actorId, null,
+    current === null ? "STAFF_APPROVED" : "STAFF_ROLE_CHANGED",
+    current === null ? `Administrator approved ${profile.email} as ${role}.` : `Administrator changed ${profile.email} from ${current} to ${role}.`,
+    now,
+  );
+}
+
+/** Local-mode counterpart of `admin_revoke_staff_member` (Migration 014). */
+export function revokeStaff(db: DatabaseShape, actorId: string, userId: string, now = new Date()) {
+  if (userId === actorId) throw new OpError("You cannot revoke your own staff access");
+  const profile = db.profiles.find((item) => item.id === userId);
+  if (!profile) throw new OpError("Staff account was not found");
+  if (profile.revokedAt) throw new OpError("This account has no staff role to revoke");
+  profile.revokedAt = now.toISOString();
+  profile.updatedAt = now.toISOString();
+  addLog(db, actorId, null, "STAFF_REVOKED", `Administrator removed the ${profile.role} role from ${profile.email}.`, now);
 }
 
 /** Local-mode counterpart of the Migration 013 `update_system_settings` RPC. */

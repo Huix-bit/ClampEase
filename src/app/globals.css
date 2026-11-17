@@ -1399,3 +1399,24 @@ a:focus-visible {
     font-size: 16px;
   }
 }
+.staff-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.staff-action .form-error {
+  margin: 6px 0 0;
+  max-width: 260px;
+}
+
+.directory-section > h2 {
+  margin: 8px 0 12px;
+  color: var(--navy);
+  font-size: 17px;
+}
+
+.directory-section > h2 ~ h2 {
+  margin-top: 28px;
+}

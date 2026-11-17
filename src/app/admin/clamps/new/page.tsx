@@ -13,7 +13,7 @@ export default async function NewClampPage() {
   return (
     <main className="admin-page">
       <header className="admin-header"><Link className="brand" href="/admin/dashboard"><span className="brand-mark">CE</span>ClampEase</Link><span className="admin-role">{officer.fullName}</span></header>
-      <AdminNavigation active="clamps" />
+      <AdminNavigation active="clamps" isAdmin={officer.role === "ADMIN"} />
       <div className="admin-main form-page-main">
         <Link className="back-link" href="/admin/clamps"><ArrowLeft size={15} /> Clamp management</Link>
         <div className="admin-title-row"><div><p className="eyebrow">New deployment</p><h1>Register a clamp</h1></div></div>

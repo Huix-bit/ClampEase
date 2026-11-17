@@ -27,7 +27,7 @@ export default async function ClampDetailsPage({ params }: { params: Promise<{ i
   return (
     <main className="admin-page">
       <header className="admin-header"><Link className="brand" href="/admin/dashboard"><span className="brand-mark">CE</span>ClampEase</Link><span className="admin-role">{officer.fullName}</span></header>
-      <AdminNavigation active="clamps" />
+      <AdminNavigation active="clamps" isAdmin={officer.role === "ADMIN"} />
       <div className="admin-main form-page-main">
         <Link className="back-link" href="/admin/clamps"><ArrowLeft size={15} /> Clamp management</Link>
         <div className="admin-title-row"><div><p className="eyebrow">Clamp record</p><h1>{detail.clamp.clampCode}</h1></div><span className="status-pill large-status">{detail.clamp.status.replaceAll("_", " ")}</span></div>

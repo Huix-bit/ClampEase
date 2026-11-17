@@ -1,7 +1,7 @@
 import "server-only";
 import { decryptToken, hashToken } from "@/lib/crypto";
 import { dataMode, read } from "@/lib/db/engine";
-import { currentDeployment, paymentBySessionToken, publicProfile } from "@/lib/db/logic";
+import { currentDeployment, localStaffDirectory, paymentBySessionToken, publicProfile } from "@/lib/db/logic";
 import { appUrl, formatDate } from "@/lib/format";
 import { normaliseRegistration } from "@/lib/registration";
 import type {
@@ -19,6 +19,9 @@ import type {
   PaymentStatus,
   Profile,
   ReceiptView,
+  StaffAccountRow,
+  StaffDirectory,
+  StaffRole,
   VehicleRecord,
   VehicleRow,
 } from "@/lib/types";
@@ -163,7 +166,28 @@ export async function clampDirectory(params: { q?: string; status?: string; sort
 }
 
 export async function listOfficers() {
-  return read((db) => db.profiles.map((profile) => publicProfile(profile)).sort((a, b) => a.fullName.localeCompare(b.fullName)));
+  return read((db) => db.profiles.filter((profile) => !profile.revokedAt).map((profile) => publicProfile(profile)).sort((a, b) => a.fullName.localeCompare(b.fullName)));
+}
+
+/** ADMIN staff directory. Supabase mode uses the Migration 014 RPCs (the ADMIN check is in the database). */
+export async function staffDirectory(): Promise<StaffDirectory> {
+  if (dataMode() !== "supabase") return read((db) => localStaffDirectory(db));
+  const [pending, staff] = await Promise.all([
+    callStaffRpc<Record<string, unknown>[]>("list_pending_staff"),
+    callStaffRpc<Record<string, unknown>[]>("list_staff_members"),
+  ]);
+  const toRow = (row: Record<string, unknown>, role: StaffRole | null, emailConfirmed: boolean): StaffAccountRow => ({
+    userId: String(row.user_id),
+    email: String(row.email ?? ""),
+    fullName: row.full_name == null ? null : String(row.full_name),
+    role,
+    emailConfirmed,
+    createdAt: String(row.created_at ?? ""),
+  });
+  return {
+    pending: (pending ?? []).map((row) => toRow(row, null, row.email_confirmed === true)),
+    staff: (staff ?? []).map((row) => toRow(row, row.role === "ADMIN" ? "ADMIN" : "OFFICER", true)),
+  };
 }
 
 export async function clampDetail(id: string) {

@@ -27,7 +27,7 @@ export default async function AdminDashboardPage() {
         <Link className="brand" href="/admin/dashboard"><span className="brand-mark"><ShieldCheck size={19} /></span>ClampEase</Link>
         <div className="admin-user"><span>{officer.fullName}</span><form action={logoutAction}><button type="submit" aria-label="Sign out"><LogOut size={17} /> <span>Sign out</span></button></form></div>
       </header>
-      <AdminNavigation active="dashboard" />
+      <AdminNavigation active="dashboard" isAdmin={officer.role === "ADMIN"} />
       <div className="admin-main">
         <div className="admin-title-row"><div><p className="eyebrow">Operations</p><h1>Dashboard</h1></div><span className="demo-chip">Prototype data</span></div>
         <section className="metrics-grid" aria-label="Clamp and payment summary">

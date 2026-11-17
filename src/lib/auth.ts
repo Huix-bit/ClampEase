@@ -80,6 +80,8 @@ export async function authenticate(email: string, password: string): Promise<Pub
   const profile = await read((db) => db.profiles.find((item) => item.email.toLowerCase() === email.toLowerCase()) ?? null);
   const matches = await bcrypt.compare(password, profile?.passwordHash || (await placeholderHash()));
   if (!profile?.passwordHash || !matches) return null;
+  // Local demo mode: an ADMIN-revoked account keeps its history but cannot sign in.
+  if (profile.revokedAt) throw new OpError(NOT_AUTHORISED);
   return publicProfile(profile);
 }
 
@@ -133,7 +135,7 @@ export async function requireOfficer(): Promise<PublicOfficer> {
   }
   const profile = await read((db) => {
     const found = db.profiles.find((item) => item.id === session.sub);
-    return found ? publicProfile(found) : null;
+    return found && !found.revokedAt ? publicProfile(found) : null;
   });
   if (!profile) redirect("/admin/login");
   return profile;

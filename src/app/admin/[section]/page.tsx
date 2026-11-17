@@ -3,12 +3,14 @@ import Link from "next/link";
 import { AlertTriangle, Check, Search } from "lucide-react";
 import { requireOfficer } from "@/lib/auth";
 import { logoutAction } from "@/lib/actions/auth";
-import { activityDirectory, alertDirectory, clampDirectory, paymentDirectory, releaseDirectory, settingsSnapshot, vehicleDirectory } from "@/lib/queries";
+import { activityDirectory, alertDirectory, clampDirectory, paymentDirectory, releaseDirectory, settingsSnapshot, staffDirectory, vehicleDirectory } from "@/lib/queries";
+import { approveStaffAction, revokeStaffAction } from "@/lib/actions/staff";
 import { formatDate, formatDateTime, formatRM } from "@/lib/format";
 import { alertTypeLabel } from "@/lib/labels";
 import { acknowledgeAlertAction, confirmPhysicalRemovalAction } from "@/lib/actions/operations";
 import AdminNavigation from "../AdminNavigation";
 import SettingsForm from "./SettingsForm";
+import StaffActionButton from "./StaffActionButton";
 
 const titles: Record<string, string> = {
   clamps: "Clamp management",
@@ -17,6 +19,7 @@ const titles: Record<string, string> = {
   alerts: "Tamper alerts",
   release: "Clamp release",
   activity: "Activity logs",
+  staff: "Staff",
   settings: "Settings",
 };
 
@@ -61,6 +64,8 @@ export default async function AdminSectionPage({
   const [{ section }, query, officer] = await Promise.all([params, searchParams, requireOfficer()]);
   const title = titles[section];
   if (!title) notFound();
+  // ADMIN only: other staff get the same 404 as an unknown section.
+  if (section === "staff" && officer.role !== "ADMIN") notFound();
   const q = query.q?.trim() || "";
 
   let content;
@@ -85,6 +90,14 @@ export default async function AdminSectionPage({
   } else if (section === "activity") {
     const result = await activityDirectory({ q, action: query.status, page: query.page });
     content = result.rows.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Time</th><th>Officer</th><th>Action</th><th>Clamp</th><th>Description</th></tr></thead><tbody>{result.rows.map((row, index) => <tr key={`${row.createdAt}-${index}`}><td>{formatDateTime(row.createdAt)}</td><td>{row.userName}</td><td>{row.action.replaceAll("_", " ")}</td><td>{row.clampCode || "—"}</td><td>{row.description}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Time", "Officer", "Action", "Clamp", "Description"]} />;
+  } else if (section === "staff") {
+    const directory = await staffDirectory();
+    content = <>
+      <h2>Waiting for approval</h2>
+      {directory.pending.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Email</th><th>Name</th><th>Email confirmed</th><th>Signed up</th><th>Action</th></tr></thead><tbody>{directory.pending.map((row) => <tr key={row.userId}><td>{row.email}</td><td>{row.fullName || "—"}</td><td>{row.emailConfirmed ? "Yes" : "No"}</td><td>{row.createdAt ? formatDateTime(row.createdAt) : "—"}</td><td>{row.emailConfirmed ? <div className="staff-actions"><StaffActionButton action={approveStaffAction.bind(null, row.userId, "OFFICER")} label="Approve as Officer" /><StaffActionButton action={approveStaffAction.bind(null, row.userId, "ADMIN")} label="Approve as Admin" variant="secondary" /></div> : <span>Email not confirmed</span>}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Email", "Name", "Email confirmed", "Signed up", "Action"]} message="No accounts are waiting for approval." />}
+      <h2>Current staff</h2>
+      {directory.staff.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Action</th></tr></thead><tbody>{directory.staff.map((row) => <tr key={row.userId}><td>{row.email}</td><td>{row.fullName || "—"}</td><td>{row.role}</td><td>{row.userId === officer.id ? <span>This is you</span> : <div className="staff-actions"><StaffActionButton action={approveStaffAction.bind(null, row.userId, row.role === "ADMIN" ? "OFFICER" : "ADMIN")} label={row.role === "ADMIN" ? "Change to Officer" : "Change to Admin"} variant="secondary" /><StaffActionButton action={revokeStaffAction.bind(null, row.userId)} label="Revoke access" variant="secondary" /></div>}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Email", "Name", "Role", "Action"]} message="No staff accounts found." />}
+    </>;
   } else {
     const snapshot = await settingsSnapshot(officer.id);
     content = <section className="settings-panel"><h2>Account</h2><dl><div><dt>Name</dt><dd>{snapshot.profile?.fullName || "—"}</dd></div><div><dt>Email</dt><dd>{snapshot.profile?.email || "—"}</dd></div><div><dt>Role</dt><dd>{snapshot.profile?.role || "—"}</dd></div><div><dt>Data connection</dt><dd>{snapshot.mode === "local" ? "Local demo database" : "Supabase"}</dd></div><div><dt>Telegram notifications</dt><dd>{snapshot.telegramNotificationsEnabled ? "Enabled in settings" : "Disabled"}</dd></div></dl>{officer.role === "ADMIN" ? <><h2>System settings</h2><SettingsForm telegramNotificationsEnabled={snapshot.telegramNotificationsEnabled} /></> : <p>Only an administrator can change system settings.</p>}<p>External services remain inactive until valid server-side configuration is provided.</p></section>;
@@ -93,9 +106,9 @@ export default async function AdminSectionPage({
   return (
     <main className="admin-page">
       <header className="admin-header"><Link className="brand" href="/admin/dashboard"><span className="brand-mark"><Check size={19} /></span>ClampEase</Link><div className="admin-user"><span>{officer.fullName}</span><span className="admin-role">{officer.role}</span><form action={logoutAction}><button type="submit" aria-label="Sign out">Sign out</button></form></div></header>
-      <AdminNavigation active={section} />
+      <AdminNavigation active={section} isAdmin={officer.role === "ADMIN"} />
       <div className="admin-main">
-        <div className="admin-title-row directory-title-row"><div><p className="eyebrow">Operations</p><h1>{title}</h1></div><div className="directory-controls">{section === "clamps" && <Link className="action-link" href="/admin/clamps/new">Register clamp</Link>}{section !== "settings" && <SearchForm section={section} value={q} status={query.status} sort={query.sort} />}</div></div>
+        <div className="admin-title-row directory-title-row"><div><p className="eyebrow">Operations</p><h1>{title}</h1></div><div className="directory-controls">{section === "clamps" && <Link className="action-link" href="/admin/clamps/new">Register clamp</Link>}{section !== "settings" && section !== "staff" && <SearchForm section={section} value={q} status={query.status} sort={query.sort} />}</div></div>
         <section className="admin-section directory-section">{content}</section>
       </div>
     </main>

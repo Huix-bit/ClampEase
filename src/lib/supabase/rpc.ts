@@ -18,10 +18,12 @@ const MIGRATION_011_RPCS = new Set([
 ]);
 
 const MIGRATION_013_RPCS = new Set(["update_system_settings"]);
+const MIGRATION_014_RPCS = new Set(["list_pending_staff", "list_staff_members", "approve_staff_member", "admin_revoke_staff_member"]);
 
 function requiredMigration(name: string): string | null {
   if (MIGRATION_011_RPCS.has(name)) return "011";
   if (MIGRATION_013_RPCS.has(name)) return "013";
+  if (MIGRATION_014_RPCS.has(name)) return "014";
   return null;
 }
 
@@ -72,6 +74,13 @@ const KNOWN_SAFE_MESSAGES = new Set([
   "Only a physically released clamp can be redeployed",
   "Telegram notification setting is required",
   "System settings were not found",
+  "Staff account was not found",
+  "Role must be ADMIN or OFFICER",
+  "The account email address has not been confirmed",
+  "You cannot remove your own administrator role",
+  "You cannot revoke your own staff access",
+  "This account has no staff role to revoke",
+  "A staff account requires a verified email address",
 ]);
 
 function sanitizeDatabaseError(name: string, code?: string, rawMessage?: string): string {
