@@ -4,6 +4,8 @@ import { isSupabaseAuthConfigured } from "@/lib/supabase/config";
 import {
   ADMIN_SIGNUP_PATH,
   AUTH_LINK_PARAM,
+  LOCAL_SESSION_ENDED,
+  LOCAL_SESSION_PARAM,
   PASSWORD_SET_PARAM,
   safeAdminNext,
   SIGNUP_PARAM,
@@ -20,12 +22,14 @@ export default async function AdminLoginPage({
     [AUTH_LINK_PARAM]?: string;
     [PASSWORD_SET_PARAM]?: string;
     [SIGNUP_PARAM]?: string;
+    [LOCAL_SESSION_PARAM]?: string;
   }>;
 }) {
   const params = await searchParams;
   const nextPath = safeAdminNext(params.next);
   const showDeniedNotice = params[STAFF_DENIED_PARAM] === "staff";
   const showInvalidLinkNotice = params[AUTH_LINK_PARAM] === "invalid";
+  const showSessionEndedNotice = params[LOCAL_SESSION_PARAM] === LOCAL_SESSION_ENDED;
   const showPasswordSetNotice = params[PASSWORD_SET_PARAM] === "set";
   const showSignOutFailedNotice = params[PASSWORD_SET_PARAM] === "signout-failed";
   const signUpState = params[SIGNUP_PARAM];
@@ -51,6 +55,9 @@ export default async function AdminLoginPage({
           <p className="form-error" role="status">
             That invitation or password link is invalid or has expired. Ask an administrator for a new one.
           </p>
+        )}
+        {showSessionEndedNotice && (
+          <p className="login-copy" role="status">Your session has ended. Please sign in again.</p>
         )}
         {showPasswordSetNotice && (
           <p className="login-copy" role="status">Your password has been saved. Sign in with your new password.</p>

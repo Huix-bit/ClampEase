@@ -432,6 +432,34 @@ export function revokeStaff(db: DatabaseShape, actorId: string, userId: string, 
   addLog(db, actorId, null, "STAFF_REVOKED", `Administrator removed the ${profile.role} role from ${profile.email}.`, now);
 }
 
+/** Same cleaning as clampease_private.normalise_staff_name, without its fallbacks. */
+export function cleanStaffName(raw: string) {
+  return raw.replace(/[\p{Cc}\s]+/gu, " ").trim();
+}
+
+/** Local-mode counterpart of `update_my_profile` (Migration 015): own row, name only, audited. */
+export function updateMyProfile(db: DatabaseShape, actorId: string, rawName: string, now = new Date()) {
+  const name = cleanStaffName(rawName);
+  if (name.length < 2 || name.length > 80) throw new OpError("Display name must be between 2 and 80 characters");
+  const profile = db.profiles.find((item) => item.id === actorId);
+  if (!profile || profile.revokedAt) throw new OpError("Staff profile was not found");
+  if (profile.fullName === name) return name;
+  const previous = profile.fullName;
+  profile.fullName = name;
+  profile.updatedAt = now.toISOString();
+  addLog(db, actorId, null, "PROFILE_UPDATED", `Changed display name from "${previous}" to "${name}".`, now);
+  return name;
+}
+
+/** Local demo mode: stores a new bcrypt hash and invalidates sessions issued earlier. */
+export function setLocalPassword(db: DatabaseShape, actorId: string, passwordHash: string, now = new Date()) {
+  const profile = db.profiles.find((item) => item.id === actorId);
+  if (!profile || profile.revokedAt) throw new OpError("Staff profile was not found");
+  profile.passwordHash = passwordHash;
+  profile.passwordChangedAt = now.toISOString();
+  profile.updatedAt = now.toISOString();
+}
+
 /** Local-mode counterpart of the Migration 013 `update_system_settings` RPC. */
 export function updateSystemSettings(db: DatabaseShape, actorId: string, telegramNotificationsEnabled: boolean, now = new Date()) {
   if (db.settings.telegramNotificationsEnabled === telegramNotificationsEnabled) return;

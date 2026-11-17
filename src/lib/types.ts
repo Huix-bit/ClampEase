@@ -25,6 +25,8 @@ export interface Profile {
   updatedAt: string;
   /** Local demo mode only: set when an ADMIN revokes staff access. */
   revokedAt?: string | null;
+  /** Local demo mode only: sessions issued before this instant are rejected. */
+  passwordChangedAt?: string | null;
 }
 
 /** Local demo mode only: a signed-up account waiting for ADMIN approval. */

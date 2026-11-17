@@ -15,6 +15,13 @@ export const ADMIN_SIGNUP_PATH = "/admin/signup";
 export const SIGNUP_PARAM = "signup";
 export const ADMIN_HOME_PATH = "/admin/dashboard";
 export const STAFF_DENIED_PARAM = "denied";
+/**
+ * Local demo mode: `?session=ended` marks a signed cookie whose account was
+ * revoked or whose password changed. The middleware cannot read the store, so it
+ * clears the cookie on this URL instead of bouncing it back to the dashboard.
+ */
+export const LOCAL_SESSION_PARAM = "session";
+export const LOCAL_SESSION_ENDED = "ended";
 
 /**
  * Email-link flow (invitation acceptance and password recovery). These pages are

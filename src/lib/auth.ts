@@ -11,7 +11,7 @@ import { signPayload, readPayload } from "@/lib/signed-token";
 import { ADMIN_COOKIE, VERIFY_COOKIE } from "@/lib/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { isSupabaseAuthConfigured } from "@/lib/supabase/config";
-import { loginRedirectFor } from "@/lib/supabase/staff-access";
+import { LOCAL_SESSION_ENDED, LOCAL_SESSION_PARAM, loginRedirectFor } from "@/lib/supabase/staff-access";
 import { verifyStaffSession } from "@/lib/supabase/staff";
 import { normaliseRegistration } from "@/lib/registration";
 import type { PublicOfficer } from "@/lib/types";
@@ -87,10 +87,12 @@ export async function authenticate(email: string, password: string): Promise<Pub
 
 export async function setAdminSession(officer: PublicOfficer) {
   if (isSupabaseAuthConfigured()) return;
+  const now = Math.floor(Date.now() / 1000);
   const token = await signPayload({
     aud: "admin",
     sub: officer.id,
-    exp: Math.floor(Date.now() / 1000) + 60 * 60 * 12,
+    iat: now,
+    exp: now + 60 * 60 * 12,
   });
   if (!token) throw new OpError("AUTH_SECRET is missing or too short.");
   const jar = await cookies();
@@ -129,15 +131,18 @@ export async function requireOfficer(): Promise<PublicOfficer> {
   }
 
   const jar = await cookies();
-  const session = await readPayload<{ aud?: string; sub?: string; exp?: number }>(jar.get(ADMIN_COOKIE)?.value);
+  const session = await readPayload<{ aud?: string; sub?: string; iat?: number; exp?: number }>(jar.get(ADMIN_COOKIE)?.value);
   if (!session || session.aud !== "admin" || !session.sub || !session.exp || session.exp < Date.now() / 1000) {
     redirect("/admin/login");
   }
   const profile = await read((db) => {
     const found = db.profiles.find((item) => item.id === session.sub);
-    return found && !found.revokedAt ? publicProfile(found) : null;
+    if (!found || found.revokedAt) return null;
+    // A password change ends every session issued before it (seconds resolution).
+    if (found.passwordChangedAt && (session.iat ?? 0) < Math.floor(Date.parse(found.passwordChangedAt) / 1000)) return null;
+    return publicProfile(found);
   });
-  if (!profile) redirect("/admin/login");
+  if (!profile) redirect(`/admin/login?${LOCAL_SESSION_PARAM}=${LOCAL_SESSION_ENDED}`);
   return profile;
 }
 

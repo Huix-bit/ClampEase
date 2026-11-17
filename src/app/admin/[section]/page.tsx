@@ -9,6 +9,7 @@ import { formatDate, formatDateTime, formatRM } from "@/lib/format";
 import { alertTypeLabel } from "@/lib/labels";
 import { acknowledgeAlertAction, confirmPhysicalRemovalAction } from "@/lib/actions/operations";
 import AdminNavigation from "../AdminNavigation";
+import { ChangePasswordForm, EditNameForm } from "./ProfileForms";
 import SettingsForm from "./SettingsForm";
 import StaffActionButton from "./StaffActionButton";
 
@@ -100,7 +101,7 @@ export default async function AdminSectionPage({
     </>;
   } else {
     const snapshot = await settingsSnapshot(officer.id);
-    content = <section className="settings-panel"><h2>Account</h2><dl><div><dt>Name</dt><dd>{snapshot.profile?.fullName || "—"}</dd></div><div><dt>Email</dt><dd>{snapshot.profile?.email || "—"}</dd></div><div><dt>Role</dt><dd>{snapshot.profile?.role || "—"}</dd></div><div><dt>Data connection</dt><dd>{snapshot.mode === "local" ? "Local demo database" : "Supabase"}</dd></div><div><dt>Telegram notifications</dt><dd>{snapshot.telegramNotificationsEnabled ? "Enabled in settings" : "Disabled"}</dd></div></dl>{officer.role === "ADMIN" ? <><h2>System settings</h2><SettingsForm telegramNotificationsEnabled={snapshot.telegramNotificationsEnabled} /></> : <p>Only an administrator can change system settings.</p>}<p>External services remain inactive until valid server-side configuration is provided.</p></section>;
+    content = <section className="settings-panel"><h2>Account</h2><dl><div><dt>Name</dt><dd>{snapshot.profile?.fullName || officer.fullName}</dd></div><div><dt>Email</dt><dd>{snapshot.profile?.email || officer.email}</dd></div><div><dt>Role</dt><dd>{snapshot.profile?.role || officer.role}</dd></div><div><dt>Data connection</dt><dd>{snapshot.mode === "local" ? "Local demo database" : "Supabase"}</dd></div><div><dt>Telegram notifications</dt><dd>{snapshot.telegramNotificationsEnabled ? "Enabled in settings" : "Disabled"}</dd></div></dl><div className="profile-forms"><div><h3>Edit name</h3><EditNameForm fullName={snapshot.profile?.fullName || officer.fullName} /></div><div><h3>Change password</h3><ChangePasswordForm email={officer.email} /></div></div>{officer.role === "ADMIN" ? <><h2>System settings</h2><SettingsForm telegramNotificationsEnabled={snapshot.telegramNotificationsEnabled} /></> : <p>Only an administrator can change system settings.</p>}<p>External services remain inactive until valid server-side configuration is provided.</p></section>;
   }
 
   return (

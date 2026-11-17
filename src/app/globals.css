@@ -801,6 +801,39 @@ a:focus-visible {
   font-weight: 600;
 }
 
+.profile-forms {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 18px 28px;
+  margin: 18px 0 22px;
+}
+
+.profile-forms h3 {
+  margin: 0 0 10px;
+  color: var(--navy);
+  font-size: 14px;
+}
+
+.profile-form {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.profile-form .field-group {
+  width: 100%;
+}
+
+.profile-form .field-group small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.profile-form .action-link {
+  border: 0;
+  cursor: pointer;
+}
+
 .settings-panel > p {
   color: var(--muted);
   font-size: 12px;

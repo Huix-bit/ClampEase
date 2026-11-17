@@ -19,11 +19,13 @@ const MIGRATION_011_RPCS = new Set([
 
 const MIGRATION_013_RPCS = new Set(["update_system_settings"]);
 const MIGRATION_014_RPCS = new Set(["list_pending_staff", "list_staff_members", "approve_staff_member", "admin_revoke_staff_member"]);
+const MIGRATION_015_RPCS = new Set(["update_my_profile"]);
 
 function requiredMigration(name: string): string | null {
   if (MIGRATION_011_RPCS.has(name)) return "011";
   if (MIGRATION_013_RPCS.has(name)) return "013";
   if (MIGRATION_014_RPCS.has(name)) return "014";
+  if (MIGRATION_015_RPCS.has(name)) return "015";
   return null;
 }
 
@@ -81,6 +83,8 @@ const KNOWN_SAFE_MESSAGES = new Set([
   "You cannot revoke your own staff access",
   "This account has no staff role to revoke",
   "A staff account requires a verified email address",
+  "Display name must be between 2 and 80 characters",
+  "Staff profile was not found",
 ]);
 
 function sanitizeDatabaseError(name: string, code?: string, rawMessage?: string): string {

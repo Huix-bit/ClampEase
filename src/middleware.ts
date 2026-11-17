@@ -6,6 +6,8 @@ import {
   ADMIN_LOGIN_PATH,
   decideAdminRoute,
   isAuthFlowPath,
+  LOCAL_SESSION_ENDED,
+  LOCAL_SESSION_PARAM,
   type AdminSessionState,
 } from "@/lib/supabase/staff-access";
 
@@ -41,6 +43,11 @@ export async function middleware(request: NextRequest) {
   }
 
   // Local demo fallback: a signed officer cookie stands in for the Auth session.
+  if (pathname === ADMIN_LOGIN_PATH && request.nextUrl.searchParams.get(LOCAL_SESSION_PARAM) === LOCAL_SESSION_ENDED) {
+    const response = NextResponse.next();
+    response.cookies.delete(ADMIN_COOKIE);
+    return response;
+  }
   const localSession = await readAdminToken(request.cookies.get(ADMIN_COOKIE)?.value);
   const session: AdminSessionState = localSession
     ? { kind: "staff", userId: localSession.sub, role: "OFFICER" }
