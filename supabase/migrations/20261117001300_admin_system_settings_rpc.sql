@@ -2,15 +2,26 @@
 -- officer portal.
 --
 -- Migration 011 left a column-level UPDATE grant on
--- system_settings.telegram_notifications_enabled guarded only by the RLS policy
--- system_settings_admin_update. Application writes must instead go through a
--- reviewed RPC that checks the trusted staff claim and records an activity log,
--- matching every other Supabase-mode write in ClampEase.
+-- system_settings.telegram_notifications_enabled for `authenticated`, guarded
+-- only by the RLS policy system_settings_admin_update, so an ADMIN could change it
+-- with no audit entry. All writes now go through the reviewed RPC below, which
+-- checks the trusted staff claim and records an activity log, matching every
+-- other Supabase-mode write in ClampEase.
 --
 -- Only the Telegram switch is exposed. simulated_payments_enabled remains
 -- owner-controlled (Migration 011) and is never writable through this function.
 
 begin;
+
+-- No client role may write system_settings directly (table or any column).
+revoke update on table public.system_settings from public, anon, authenticated, service_role;
+revoke update (telegram_notifications_enabled, simulated_payments_enabled)
+  on table public.system_settings from public, anon, authenticated, service_role;
+revoke insert, delete, truncate on table public.system_settings from public, anon, authenticated, service_role;
+
+-- The ADMIN update policy only served the direct grant revoked above. The RPC
+-- runs as the table owner, so it does not depend on a client UPDATE policy.
+drop policy if exists system_settings_admin_update on public.system_settings;
 
 create or replace function public.update_system_settings(p_telegram_notifications_enabled boolean)
 returns boolean
