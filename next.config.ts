@@ -2,6 +2,18 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Old admin section URLs after the navigation regroup; query strings are kept.
+  async redirects() {
+    return [
+      { source: "/admin/vehicles", destination: "/admin/clamps", permanent: false },
+      { source: "/admin/release", destination: "/admin/clamps/release", permanent: false },
+      { source: "/admin/inventory", destination: "/admin/clamps/inventory", permanent: false },
+      { source: "/admin/staff", destination: "/admin/management/staff", permanent: false },
+      { source: "/admin/fine-types", destination: "/admin/management/fine-types", permanent: false },
+      { source: "/admin/activity", destination: "/admin/management/activity", permanent: false },
+      { source: "/admin/management", destination: "/admin/management/staff", permanent: false },
+    ];
+  },
   async headers() {
     return [
       {

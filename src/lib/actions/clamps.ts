@@ -48,7 +48,7 @@ export async function createDeploymentAction(_previous: ActionState, formData: F
         }, "write")
       : await commit((db) => deployClamp(db, input, officer.id));
     revalidatePath("/admin/clamps");
-    revalidatePath("/admin/vehicles");
+    revalidatePath("/admin/clamps");
     redirect(`/admin/clamps/${clampId}`);
   } catch (error) {
     rethrowIfRedirect(error);
@@ -74,7 +74,7 @@ export async function updateDeploymentAction(clampId: string, _previous: ActionS
       }, "write");
     } else await commit((db) => updateDeployment(db, clampId, input, officer.id));
     revalidatePath("/admin/clamps");
-    revalidatePath("/admin/vehicles");
+    revalidatePath("/admin/clamps");
     revalidatePath(`/admin/clamps/${clampId}`);
     redirect(`/admin/clamps/${clampId}`);
   } catch (error) {

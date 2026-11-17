@@ -429,6 +429,41 @@ a:focus-visible {
   font-weight: 700;
 }
 
+/* Second-level tabs (Clamps, Management). Scrolls sideways instead of overflowing on phones. */
+.admin-subnav {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 10px clamp(12px, 4vw, 56px) 0;
+  scrollbar-width: thin;
+}
+
+.admin-subnav a {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid #d6dfe5;
+  border-radius: 999px;
+  background: #fff;
+  color: #536573;
+  font-size: 12.5px;
+}
+
+.admin-subnav a[aria-current="page"] {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: #fff;
+  font-weight: 700;
+}
+
+.subsection-heading {
+  margin: 28px 0 12px;
+  color: var(--navy);
+  font-size: 17px;
+}
+
 .admin-user,
 .admin-user form,
 .admin-user button {

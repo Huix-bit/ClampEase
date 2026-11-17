@@ -24,7 +24,7 @@ export default async function ClampQrLabelPage({ params }: { params: Promise<{ i
       <header className="admin-header"><Link className="brand" href="/admin/dashboard"><span className="brand-mark">CE</span>ClampEase</Link><span className="admin-role">{officer.fullName}</span></header>
       <AdminNavigation active="inventory" isAdmin />
       <div className="admin-main form-page-main">
-        <Link className="back-link" href="/admin/inventory"><ArrowLeft size={15} /> Clamp inventory</Link>
+        <Link className="back-link" href="/admin/clamps/inventory"><ArrowLeft size={15} /> Clamp inventory</Link>
         <div className="admin-title-row"><div><p className="eyebrow">Driver QR label</p><h1>{code}</h1></div></div>
         <section className="admin-section qr-section">
           {image ? <>

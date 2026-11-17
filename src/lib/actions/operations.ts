@@ -23,7 +23,7 @@ export async function confirmPhysicalLockAction(clampId: string, _previous: Acti
     revalidatePath(`/admin/clamps/${clampId}`);
     revalidatePath("/admin/clamps");
     revalidatePath("/admin/dashboard");
-    revalidatePath("/admin/vehicles");
+    revalidatePath("/admin/clamps");
     redirect(`/admin/clamps/${clampId}`);
   } catch (error) {
     rethrowIfRedirect(error);
@@ -52,7 +52,7 @@ export async function redeployClampAction(clampId: string, _previous: ActionStat
     else await commit((db) => markAvailable(db, clampId, officer.id));
     revalidatePath(`/admin/clamps/${clampId}`);
     revalidatePath("/admin/clamps");
-    revalidatePath("/admin/release");
+    revalidatePath("/admin/clamps/release");
     revalidatePath("/admin/dashboard");
     redirect(`/admin/clamps/${clampId}`);
   } catch (error) {
@@ -111,7 +111,7 @@ export async function confirmPhysicalRemovalAction(clampId: string, formData: Fo
   try {
     if (dataMode() === "supabase") await callStaffRpc("confirm_physical_removal", { p_clamp_id: clampId }, "write");
     else await commit((db) => confirmRemoval(db, clampId, officer.id));
-    revalidatePath("/admin/release");
+    revalidatePath("/admin/clamps/release");
     revalidatePath("/admin/dashboard");
   } catch (error) {
     if (isMissingSupabaseRpc(error)) throw new Error(error.userMessage);

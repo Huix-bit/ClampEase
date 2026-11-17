@@ -30,7 +30,7 @@ export async function approveStaffAction(userId: string, role: string, _previous
     if (!isStaffRole(role)) throw new OpError("Role must be ADMIN or OFFICER");
     if (dataMode() === "supabase") await callStaffRpc("approve_staff_member", { p_user_id: userId, p_role: role }, "write");
     else await commit((db) => approveStaff(db, officer.id, userId, role));
-    revalidatePath("/admin/staff");
+    revalidatePath("/admin/management/staff");
     return { notice: `Saved as ${role}.` };
   } catch (error) {
     return staffActionError(error, "The staff role could not be saved. Please try again.");
@@ -45,7 +45,7 @@ export async function revokeStaffAction(userId: string, _previous: ActionState, 
     if (officer.role !== "ADMIN") throw new OpError("Only an administrator may revoke staff.");
     if (dataMode() === "supabase") await callStaffRpc("admin_revoke_staff_member", { p_user_id: userId }, "write");
     else await commit((db) => revokeStaff(db, officer.id, userId));
-    revalidatePath("/admin/staff");
+    revalidatePath("/admin/management/staff");
     return { notice: "Staff access removed." };
   } catch (error) {
     return staffActionError(error, "Staff access could not be removed. Please try again.");

@@ -23,7 +23,7 @@ export default async function VehicleDetailsPage({ params }: { params: Promise<{
       <header className="admin-header"><Link className="brand" href="/admin/dashboard"><span className="brand-mark">CE</span>ClampEase</Link><span className="admin-role">{officer.fullName}</span></header>
       <AdminNavigation active="vehicles" isAdmin={officer.role === "ADMIN"} />
       <div className="admin-main form-page-main">
-        <Link className="back-link" href="/admin/vehicles"><ArrowLeft size={15} /> Vehicle management</Link>
+        <Link className="back-link" href="/admin/clamps#vehicles"><ArrowLeft size={15} /> Vehicle records</Link>
         <div className="admin-title-row"><div><p className="eyebrow">Vehicle record</p><h1>{detail.vehicle.vehicleRegistration}</h1></div><Link className="small-action details-link" href={`/admin/clamps/${detail.clamp.id}`}>Open {detail.clamp.clampCode}</Link></div>
         <section className="admin-section detail-section">
           <dl className="record-details">

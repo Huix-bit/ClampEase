@@ -44,7 +44,7 @@ export async function createFineTypeAction(_previous: ActionState, formData: For
     if (dataMode() === "supabase") {
       await callStaffRpc("create_fine_type", { p_code: input.code, p_description: input.description, p_amount_rm: input.amountRm }, "write");
     } else await commit((db) => createFineType(db, officer.id, input));
-    revalidatePath("/admin/fine-types");
+    revalidatePath("/admin/management/fine-types");
     return { notice: `Fine type ${input.code.trim().toUpperCase()} added.` };
   } catch (error) {
     return catalogError(error, "The fine type could not be added. Please try again.");
@@ -58,7 +58,7 @@ export async function updateFineTypeAction(fineTypeId: string, _previous: Action
     if (dataMode() === "supabase") {
       await callStaffRpc("update_fine_type", { p_fine_type_id: fineTypeId, p_description: input.description, p_amount_rm: input.amountRm }, "write");
     } else await commit((db) => updateFineType(db, officer.id, fineTypeId, input));
-    revalidatePath("/admin/fine-types");
+    revalidatePath("/admin/management/fine-types");
     return { notice: "Saved. Existing deployments keep their recorded amount." };
   } catch (error) {
     return catalogError(error, "The fine type could not be saved. Please try again.");
@@ -72,7 +72,7 @@ export async function setFineTypeActiveAction(fineTypeId: string, active: boolea
     if (dataMode() === "supabase") {
       await callStaffRpc("set_fine_type_active", { p_fine_type_id: fineTypeId, p_active: active }, "write");
     } else await commit((db) => setFineTypeActive(db, officer.id, fineTypeId, active));
-    revalidatePath("/admin/fine-types");
+    revalidatePath("/admin/management/fine-types");
     return { notice: active ? "Fine type reactivated." : "Fine type deactivated." };
   } catch (error) {
     return catalogError(error, "The fine type could not be updated. Please try again.");
@@ -91,7 +91,7 @@ export async function addClampAction(_previous: ActionState, formData: FormData)
         p_clamp_code: code, p_device_id: deviceId, p_qr_token_hash: hashToken(qrToken), p_qr_token_ciphertext: encryptToken(qrToken),
       }, "write");
     } else await commit((db) => addClamp(db, officer.id, code, deviceId));
-    revalidatePath("/admin/inventory");
+    revalidatePath("/admin/clamps/inventory");
     revalidatePath("/admin/clamps");
     return { notice: `${code.trim().toUpperCase()} added to the inventory.` };
   } catch (error) {
@@ -106,7 +106,7 @@ export async function updateClampDeviceAction(clampId: string, _previous: Action
     if (dataMode() === "supabase") {
       await callStaffRpc("update_clamp_device", { p_clamp_id: clampId, p_device_id: deviceId }, "write");
     } else await commit((db) => updateClampDevice(db, officer.id, clampId, deviceId));
-    revalidatePath("/admin/inventory");
+    revalidatePath("/admin/clamps/inventory");
     revalidatePath(`/admin/clamps/${clampId}`);
     return { notice: "Device ID saved." };
   } catch (error) {
@@ -124,7 +124,7 @@ export async function rotateClampQrAction(clampId: string, _previous: ActionStat
       await callStaffRpc("rotate_clamp_qr", { p_clamp_id: clampId, p_qr_token_hash: hashToken(qrToken), p_qr_token_ciphertext: encryptToken(qrToken) }, "write");
     } else await commit((db) => rotateClampQr(db, officer.id, clampId));
     revalidatePath(`/admin/clamps/${clampId}/qr`);
-    revalidatePath("/admin/inventory");
+    revalidatePath("/admin/clamps/inventory");
     return { notice: "A new QR was issued. Print and attach it; the old label no longer works." };
   } catch (error) {
     return catalogError(error, "The QR could not be rotated. Please try again.");
