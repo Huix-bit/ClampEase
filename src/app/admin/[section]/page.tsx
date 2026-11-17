@@ -3,12 +3,13 @@ import Link from "next/link";
 import { AlertTriangle, Check, Search } from "lucide-react";
 import { requireOfficer } from "@/lib/auth";
 import { logoutAction } from "@/lib/actions/auth";
-import { activityDirectory, alertDirectory, clampDirectory, paymentDirectory, releaseDirectory, settingsSnapshot, staffDirectory, vehicleDirectory } from "@/lib/queries";
+import { activityDirectory, alertDirectory, clampDirectory, fineTypeDirectory, inventoryDirectory, paymentDirectory, releaseDirectory, settingsSnapshot, staffDirectory, vehicleDirectory } from "@/lib/queries";
 import { approveStaffAction, revokeStaffAction } from "@/lib/actions/staff";
 import { formatDate, formatDateTime, formatRM } from "@/lib/format";
 import { alertTypeLabel } from "@/lib/labels";
 import { acknowledgeAlertAction, confirmPhysicalRemovalAction } from "@/lib/actions/operations";
-import AdminNavigation from "../AdminNavigation";
+import AdminNavigation, { ADMIN_ONLY_SECTIONS } from "../AdminNavigation";
+import { ClampDeviceForm, EditFineTypeForm, FineTypeActiveButton, NewClampForm, NewFineTypeForm } from "./CatalogForms";
 import { ChangePasswordForm, EditNameForm } from "./ProfileForms";
 import SettingsForm from "./SettingsForm";
 import StaffActionButton from "./StaffActionButton";
@@ -20,6 +21,8 @@ const titles: Record<string, string> = {
   alerts: "Tamper alerts",
   release: "Clamp release",
   activity: "Activity logs",
+  inventory: "Clamp inventory",
+  "fine-types": "Fine types",
   staff: "Staff",
   settings: "Settings",
 };
@@ -66,7 +69,7 @@ export default async function AdminSectionPage({
   const title = titles[section];
   if (!title) notFound();
   // ADMIN only: other staff get the same 404 as an unknown section.
-  if (section === "staff" && officer.role !== "ADMIN") notFound();
+  if (ADMIN_ONLY_SECTIONS.has(section) && officer.role !== "ADMIN") notFound();
   const q = query.q?.trim() || "";
 
   let content;
@@ -91,6 +94,24 @@ export default async function AdminSectionPage({
   } else if (section === "activity") {
     const result = await activityDirectory({ q, action: query.status, page: query.page });
     content = result.rows.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Time</th><th>Officer</th><th>Action</th><th>Clamp</th><th>Description</th></tr></thead><tbody>{result.rows.map((row, index) => <tr key={`${row.createdAt}-${index}`}><td>{formatDateTime(row.createdAt)}</td><td>{row.userName}</td><td>{row.action.replaceAll("_", " ")}</td><td>{row.clampCode || "—"}</td><td>{row.description}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Time", "Officer", "Action", "Clamp", "Description"]} />;
+  } else if (section === "fine-types") {
+    const fineTypes = await fineTypeDirectory();
+    content = <>
+      <p className="section-note">Officers choose from the active fine types when deploying a clamp; the description and amount are copied onto the deployment. Editing a fine type never changes fines already issued. Sample entries are illustrative: confirm each amount against your council&apos;s compound schedule.</p>
+      <h2>Add fine type</h2>
+      <NewFineTypeForm />
+      <h2>Fine types</h2>
+      {fineTypes.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Code</th><th>Description and amount</th><th>Status</th><th>Action</th></tr></thead><tbody>{fineTypes.map((row) => <tr key={row.id}><td>{row.code}{row.isSample && <span className="sample-badge">Sample</span>}</td><td><EditFineTypeForm id={row.id} code={row.code} description={row.description} amountRm={row.amountRm} /></td><td>{row.active ? "Active" : "Inactive"}</td><td><FineTypeActiveButton id={row.id} code={row.code} active={row.active} /></td></tr>)}</tbody></table></div> : <EmptyTable columns={["Code", "Description and amount", "Status", "Action"]} message="No fine types yet." />}
+    </>;
+  } else if (section === "inventory") {
+    const clamps = await inventoryDirectory();
+    content = <>
+      <p className="section-note">Officers can deploy any AVAILABLE clamp without an open deployment. Device IDs can be changed only while a clamp is not deployed.</p>
+      <h2>Add clamp</h2>
+      <NewClampForm />
+      <h2>Clamps</h2>
+      {clamps.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Clamp ID</th><th>Status</th><th>Device ID</th><th>Availability</th></tr></thead><tbody>{clamps.map((row) => <tr key={row.id}><td><Link className="record-link" href={`/admin/clamps/${row.id}`}>{row.clampCode}</Link></td><td><span className="status-pill">{row.status.replaceAll("_", " ")}</span></td><td><ClampDeviceForm id={row.id} clampCode={row.clampCode} deviceId={row.deviceId} locked={row.status === "LOCKED" || row.status === "PAID_AWAITING_REMOVAL"} /></td><td>{row.status === "AVAILABLE" && !row.hasOpenDeployment ? "Ready to deploy" : row.hasOpenDeployment ? "Open deployment" : row.status === "RELEASED" ? "Return to service first" : "Deployed"}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Clamp ID", "Status", "Device ID", "Availability"]} message="No clamps in the inventory yet." />}
+    </>;
   } else if (section === "staff") {
     const directory = await staffDirectory();
     content = <>
@@ -109,7 +130,7 @@ export default async function AdminSectionPage({
       <header className="admin-header"><Link className="brand" href="/admin/dashboard"><span className="brand-mark"><Check size={19} /></span>ClampEase</Link><div className="admin-user"><span>{officer.fullName}</span><span className="admin-role">{officer.role}</span><form action={logoutAction}><button type="submit" aria-label="Sign out">Sign out</button></form></div></header>
       <AdminNavigation active={section} isAdmin={officer.role === "ADMIN"} />
       <div className="admin-main">
-        <div className="admin-title-row directory-title-row"><div><p className="eyebrow">Operations</p><h1>{title}</h1></div><div className="directory-controls">{section === "clamps" && <Link className="action-link" href="/admin/clamps/new">Register clamp</Link>}{section !== "settings" && section !== "staff" && <SearchForm section={section} value={q} status={query.status} sort={query.sort} />}</div></div>
+        <div className="admin-title-row directory-title-row"><div><p className="eyebrow">Operations</p><h1>{title}</h1></div><div className="directory-controls">{section === "clamps" && officer.role === "OFFICER" && <Link className="action-link" href="/admin/clamps/new">Register clamp</Link>}{section !== "settings" && !ADMIN_ONLY_SECTIONS.has(section) && <SearchForm section={section} value={q} status={query.status} sort={query.sort} />}</div></div>
         <section className="admin-section directory-section">{content}</section>
       </div>
     </main>

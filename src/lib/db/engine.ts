@@ -7,6 +7,7 @@ import {
   alertFromRow,
   clampFromRow,
   emptyDatabase,
+  fineTypeFromRow,
   logFromRow,
   paymentFromRow,
   profileFromRow,
@@ -14,6 +15,7 @@ import {
   vehicleFromRow,
 } from "@/lib/db/mappers";
 import { DEMO_PASSWORD, createSeed } from "@/lib/db/seed";
+import { sampleFineTypes } from "@/lib/db/logic";
 import { AUTH_MODE_SUPABASE, supabaseAuthMode } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -40,11 +42,15 @@ async function loadLocal() {
   await fs.mkdir(path.dirname(storePath), { recursive: true });
   try {
     const raw = await fs.readFile(storePath, "utf8");
+    let parsed: DatabaseShape;
     try {
-      return JSON.parse(raw) as DatabaseShape;
+      parsed = JSON.parse(raw) as DatabaseShape;
     } catch {
       throw new Error("data/store.json is damaged. Rename that file and refresh to create new local demo data.");
     }
+    // Stores created before fine types get the same samples as Migration 016.
+    parsed.fineTypes ??= sampleFineTypes();
+    return parsed;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code !== "ENOENT") throw error;
@@ -82,14 +88,17 @@ async function loadSupabase() {
     }
     return rows;
   };
-  const [profiles, clamps, vehicles, payments, alerts, logs, settingsResult] = await Promise.all([
+  // fine_types and vehicle_records.fine_type_id require Migration 016; RLS shows
+  // OFFICER only active fine types and ADMIN all of them.
+  const [profiles, clamps, vehicles, payments, alerts, logs, settingsResult, fineTypes] = await Promise.all([
     select("profiles", "id,full_name,email,role,notify_telegram,created_at,updated_at"),
     select("clamps", "id,clamp_code,status,device_id,released_by,released_at,created_at,updated_at"),
-    select("vehicle_records", "id,clamp_id,vehicle_registration,vehicle_registration_normalized,vehicle_details,fine_description,fine_amount,deployment_date,officer_id,created_at,updated_at"),
+    select("vehicle_records", "id,clamp_id,vehicle_registration,vehicle_registration_normalized,vehicle_details,fine_description,fine_amount,deployment_date,officer_id,fine_type_id,created_at,updated_at"),
     select("payments", "id,clamp_id,vehicle_record_id,payment_reference,amount,payment_status,payment_method,simulated,expires_at,paid_at,created_at"),
     select("tamper_alerts", "id,clamp_id,alert_type,description,alert_status,source,telegram_notified,telegram_error,detected_at,acknowledged_by,acknowledged_at"),
     select("activity_logs", "id,user_id,clamp_id,action,description,created_at"),
     client.from("system_settings").select("id,telegram_notifications_enabled,created_at,updated_at").eq("id", 1).maybeSingle(),
+    select("fine_types", "id,code,description,amount_rm,active,is_sample,created_at,updated_at"),
   ]);
   if (settingsResult.error) throw new Error(`Could not read system settings. ${settingsResult.error.message}`);
   return {
@@ -112,6 +121,7 @@ async function loadSupabase() {
     tamperAlerts: alerts.map((row) => alertFromRow(row)),
     activityLogs: logs.map((row) => logFromRow(row)),
     settings: settingsFromRow(settingsResult.data as Record<string, unknown> | null),
+    fineTypes: fineTypes.map((row) => fineTypeFromRow(row)),
   } satisfies DatabaseShape;
 }
 

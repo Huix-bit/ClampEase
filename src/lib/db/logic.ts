@@ -4,7 +4,7 @@ import { OpError } from "@/lib/errors";
 import { money } from "@/lib/format";
 import { alertTypeLabel } from "@/lib/labels";
 import { cleanText, displayRegistration, isEmail, isPhone, normalisePhone, normaliseRegistration } from "@/lib/registration";
-import type { AlertType, DatabaseShape, Payment, Profile, StaffAccountRow, StaffDirectory, StaffRole, VehicleRecord } from "@/lib/types";
+import type { AlertType, ClampInventoryRow, DatabaseShape, DeployableClamp, FineType, Payment, Profile, StaffAccountRow, StaffDirectory, StaffRole, VehicleRecord } from "@/lib/types";
 
 const SESSION_DAYS = 14;
 const MAX_FAILURES = 5;
@@ -29,24 +29,156 @@ function lockoutLabel(ms: number) {
   return hours === 1 ? "1 hour" : `${hours} hours`;
 }
 
-export interface RegisterInput {
-  clampCode: string;
+/** What an OFFICER submits. Fine description, amount and officer are never client input. */
+export interface DeploymentInput {
+  fineTypeId: string;
   vehicleRegistration: string;
   vehicleDetails: string;
-  fineDescription: string;
-  fineAmount: number;
   deploymentDate: string;
-  officerId: string;
-  deviceId?: string;
 }
 
-export interface DeploymentPatch {
-  vehicleRegistration: string;
-  vehicleDetails: string;
-  fineDescription: string;
-  fineAmount: number;
-  deploymentDate: string;
-  officerId: string;
+export interface DeployInput extends DeploymentInput {
+  clampId: string;
+}
+
+/** Same illustrative samples, codes and amounts as Migration 016. */
+const SAMPLE_FINE_TYPES: Array<[code: string, description: string, amountRm: number]> = [
+  ["NO-PARKING", "Parking in a no-parking zone or on a double yellow line", 100],
+  ["NO-COUPON", "Parking without a valid parking coupon or e-parking payment", 30],
+  ["OVERSTAY", "Parking beyond the paid or permitted time", 50],
+  ["OKU-BAY", "Parking in a disabled (OKU) bay without a valid permit", 300],
+  ["DOUBLE-PARK", "Double parking or obstructing other vehicles", 100],
+  ["EMERGENCY", "Obstructing an emergency access, fire lane or hydrant", 150],
+  ["BUS-LANE", "Stopping or parking in a bus lane or bus stop", 100],
+  ["RESERVED-BAY", "Parking in a reserved or permit-only bay without authorisation", 80],
+];
+
+export function sampleFineTypes(now = new Date()): FineType[] {
+  const stamp = now.toISOString();
+  return SAMPLE_FINE_TYPES.map(([code, description, amountRm], index) => ({
+    id: `f1000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+    code, description, amountRm, active: true, isSample: true, createdAt: stamp, updatedAt: stamp,
+  }));
+}
+
+function fineTypes(db: DatabaseShape) {
+  db.fineTypes ??= sampleFineTypes();
+  return db.fineTypes;
+}
+
+const FINE_CODE = /^[A-Z0-9-]{2,20}$/;
+const CLAMP_CODE = /^[A-Z0-9-]{3,20}$/;
+const DEVICE_ID = /^[A-Za-z0-9_-]{1,80}$/;
+
+function fineTypeFields(rawDescription: string, rawAmount: number) {
+  const description = cleanText(rawDescription);
+  const amount = money(rawAmount);
+  if (description.length < 5 || description.length > 400 || !Number.isFinite(rawAmount) || amount !== rawAmount || amount < 0 || amount > 100000) {
+    throw new OpError("Fine type details are invalid");
+  }
+  return { description, amount };
+}
+
+/** Local-mode counterpart of `create_fine_type` (Migration 016). */
+export function createFineType(db: DatabaseShape, actorId: string, input: { code: string; description: string; amountRm: number }, now = new Date()) {
+  const code = input.code.trim().toUpperCase();
+  if (!FINE_CODE.test(code)) throw new OpError("Fine type details are invalid");
+  const { description, amount } = fineTypeFields(input.description, input.amountRm);
+  const list = fineTypes(db);
+  if (list.some((item) => item.code === code)) throw new OpError("A fine type with this code already exists");
+  const stamp = now.toISOString();
+  const fineType: FineType = { id: randomUUID(), code, description, amountRm: amount, active: true, isSample: false, createdAt: stamp, updatedAt: stamp };
+  list.push(fineType);
+  addLog(db, actorId, null, "FINE_TYPE_CREATED", `Administrator created fine type ${code} (RM ${amount.toFixed(2)}): ${description}`, now);
+  return fineType.id;
+}
+
+/** Local-mode counterpart of `update_fine_type`: clears the sample flag; issued fines keep their amount. */
+export function updateFineType(db: DatabaseShape, actorId: string, fineTypeId: string, input: { description: string; amountRm: number }, now = new Date()) {
+  const { description, amount } = fineTypeFields(input.description, input.amountRm);
+  const fineType = fineTypes(db).find((item) => item.id === fineTypeId);
+  if (!fineType) throw new OpError("Fine type was not found");
+  if (fineType.description === description && fineType.amountRm === amount) return;
+  const previous = fineType.amountRm;
+  fineType.description = description;
+  fineType.amountRm = amount;
+  fineType.isSample = false;
+  fineType.updatedAt = now.toISOString();
+  addLog(db, actorId, null, "FINE_TYPE_UPDATED", `Administrator updated fine type ${fineType.code}: RM ${previous.toFixed(2)} -> RM ${amount.toFixed(2)}. Existing deployments keep their recorded amount.`, now);
+}
+
+/** Local-mode counterpart of `set_fine_type_active`. */
+export function setFineTypeActive(db: DatabaseShape, actorId: string, fineTypeId: string, active: boolean, now = new Date()) {
+  const fineType = fineTypes(db).find((item) => item.id === fineTypeId);
+  if (!fineType) throw new OpError("Fine type was not found");
+  if (fineType.active === active) return;
+  fineType.active = active;
+  fineType.updatedAt = now.toISOString();
+  addLog(db, actorId, null, active ? "FINE_TYPE_ACTIVATED" : "FINE_TYPE_DEACTIVATED", `Administrator ${active ? "reactivated" : "deactivated"} fine type ${fineType.code}.`, now);
+}
+
+function cleanDeviceId(raw: string | null | undefined) {
+  const deviceId = (raw || "").trim();
+  if (deviceId && !DEVICE_ID.test(deviceId)) throw new OpError("Clamp details are invalid");
+  return deviceId || null;
+}
+
+/** Local-mode counterpart of `register_clamp`: ADMIN adds an AVAILABLE clamp to the inventory. */
+export function addClamp(db: DatabaseShape, actorId: string, rawCode: string, rawDeviceId: string | null, now = new Date()) {
+  const code = rawCode.trim().toUpperCase();
+  if (!CLAMP_CODE.test(code)) throw new OpError("Clamp details are invalid");
+  const deviceId = cleanDeviceId(rawDeviceId);
+  if (db.clamps.some((clamp) => clamp.clampCode === code)) throw new OpError("A clamp with this Clamp ID already exists");
+  if (deviceId && db.clamps.some((clamp) => clamp.deviceId === deviceId)) throw new OpError("This device ID is already assigned to another clamp");
+  const stamp = now.toISOString();
+  const id = randomUUID();
+  db.clamps.push({ id, clampCode: code, status: "AVAILABLE", deviceId, releasedBy: null, releasedAt: null, createdAt: stamp, updatedAt: stamp });
+  addLog(db, actorId, id, "CLAMP_ADDED", `Administrator added ${code} to the clamp inventory${deviceId ? ` with device ${deviceId}` : ""}.`, now);
+  return id;
+}
+
+/** Local-mode counterpart of `update_clamp_device`. */
+export function updateClampDevice(db: DatabaseShape, actorId: string, clampId: string, rawDeviceId: string | null, now = new Date()) {
+  const deviceId = cleanDeviceId(rawDeviceId);
+  const clamp = db.clamps.find((item) => item.id === clampId);
+  if (!clamp) throw new OpError("Clamp record was not found");
+  if (clamp.status === "LOCKED" || clamp.status === "PAID_AWAITING_REMOVAL") {
+    throw new OpError("Device ID can only be changed while the clamp is not deployed");
+  }
+  if (clamp.deviceId === deviceId) return;
+  if (deviceId && db.clamps.some((item) => item.deviceId === deviceId && item.id !== clampId)) {
+    throw new OpError("This device ID is already assigned to another clamp");
+  }
+  const previous = clamp.deviceId;
+  clamp.deviceId = deviceId;
+  clamp.updatedAt = now.toISOString();
+  addLog(db, actorId, clamp.id, "CLAMP_DEVICE_UPDATED", `Administrator changed the device ID of ${clamp.clampCode} from ${previous || "none"} to ${deviceId || "none"}.`, now);
+}
+
+function hasOpenDeployment(db: DatabaseShape, clampId: string) {
+  return db.payments.some((payment) => payment.clampId === clampId && (payment.paymentStatus === "PENDING" || payment.paymentStatus === "FAILED"));
+}
+
+/** AVAILABLE inventory clamps an OFFICER may deploy (same rule as `deploy_clamp`). */
+export function deployableClamps(db: DatabaseShape): DeployableClamp[] {
+  return db.clamps
+    .filter((clamp) => clamp.status === "AVAILABLE" && !hasOpenDeployment(db, clamp.id))
+    .map((clamp) => ({ id: clamp.id, clampCode: clamp.clampCode, deviceId: clamp.deviceId }))
+    .sort((a, b) => a.clampCode.localeCompare(b.clampCode));
+}
+
+export function clampInventory(db: DatabaseShape): ClampInventoryRow[] {
+  return db.clamps
+    .map((clamp) => ({ id: clamp.id, clampCode: clamp.clampCode, status: clamp.status, deviceId: clamp.deviceId, hasOpenDeployment: hasOpenDeployment(db, clamp.id), createdAt: clamp.createdAt }))
+    .sort((a, b) => a.clampCode.localeCompare(b.clampCode));
+}
+
+export function activeFineTypes(db: DatabaseShape) {
+  return fineTypes(db).filter((item) => item.active).sort((a, b) => a.code.localeCompare(b.code));
+}
+
+export function allFineTypes(db: DatabaseShape) {
+  return [...fineTypes(db)].sort((a, b) => Number(b.active) - Number(a.active) || a.code.localeCompare(b.code));
 }
 
 function at(now?: Date) {
@@ -82,13 +214,14 @@ export function currentDeployment(db: DatabaseShape, clampId: string) {
   return { vehicle, payment };
 }
 
-function officerOrThrow(db: DatabaseShape, officerId: string) {
-  const officer = db.profiles.find((profile) => profile.id === officerId);
-  if (!officer) throw new OpError("Select the officer responsible for this deployment.");
+/** The deploying OFFICER's own active profile (`deploy_clamp` uses auth.uid()). */
+function deployingOfficer(db: DatabaseShape, actorId: string) {
+  const officer = db.profiles.find((profile) => profile.id === actorId && !profile.revokedAt);
+  if (!officer || officer.role !== "OFFICER") throw new OpError("Only an Officer may deploy or edit a clamp deployment.");
   return officer;
 }
 
-function validateDeployment(db: DatabaseShape, input: DeploymentPatch) {
+function validateDeployment(input: DeploymentInput) {
   const registration = displayRegistration(input.vehicleRegistration);
   const normalized = normaliseRegistration(registration);
   if (normalized.length < 2 || normalized.length > 12) {
@@ -96,14 +229,6 @@ function validateDeployment(db: DatabaseShape, input: DeploymentPatch) {
   }
   const details = cleanText(input.vehicleDetails);
   if (details.length > 240) throw new OpError("Vehicle details must be 240 characters or fewer.");
-  const description = cleanText(input.fineDescription);
-  if (description.length < 5 || description.length > 400) {
-    throw new OpError("Enter a fine description between 5 and 400 characters.");
-  }
-  const amount = money(input.fineAmount);
-  if (!Number.isFinite(amount) || amount < 0 || amount > 100000) {
-    throw new OpError("Enter a fine amount from RM 0.00 up to RM 100,000.00.");
-  }
   const deploymentDate = new Date(`${input.deploymentDate}T00:00:00.000Z`);
   if (
     !/^\d{4}-\d{2}-\d{2}$/.test(input.deploymentDate) ||
@@ -112,9 +237,14 @@ function validateDeployment(db: DatabaseShape, input: DeploymentPatch) {
   ) {
     throw new OpError("Enter a valid deployment date.");
   }
-  officerOrThrow(db, input.officerId);
   if (!details) throw new OpError("Enter vehicle details.");
-  return { registration, normalized, details, description, amount };
+  return { registration, normalized, details };
+}
+
+function activeFineTypeOrThrow(db: DatabaseShape, fineTypeId: string) {
+  const fineType = fineTypes(db).find((item) => item.id === fineTypeId && item.active);
+  if (!fineType) throw new OpError("Fine type is not available");
+  return fineType;
 }
 
 function klYear(now: Date) {
@@ -158,118 +288,82 @@ function createSession(db: DatabaseShape, clampId: string, vehicleId: string, am
   return { payment, token };
 }
 
-function findClampByCode(db: DatabaseShape, code: string) {
-  return db.clamps.find((clamp) => clamp.clampCode === code.trim().toUpperCase()) ?? null;
-}
-
-export function registerDeployment(db: DatabaseShape, input: RegisterInput, actorId: string, now = new Date()) {
-  const code = input.clampCode.trim().toUpperCase();
-  if (!/^[A-Z0-9-]{3,20}$/.test(code)) {
-    throw new OpError("Enter a clamp ID using 3–20 letters, numbers, or hyphens.");
-  }
-  const deviceId = cleanText(input.deviceId || "");
-  if (deviceId.length > 80 || (deviceId && !/^[A-Za-z0-9_-]+$/.test(deviceId))) {
-    throw new OpError("Device ID can contain only letters, numbers, hyphens, and underscores.");
-  }
-  const fields = validateDeployment(db, input);
-  let clamp = findClampByCode(db, code);
-  if (clamp && (clamp.status === "LOCKED" || clamp.status === "PAID_AWAITING_REMOVAL")) {
-    throw new OpError("This clamp is already deployed. Confirm physical removal before registering it again.");
-  }
-  if (clamp && clamp.status === "AVAILABLE") {
-    const open = currentDeployment(db, clamp.id);
-    if (open.vehicle && open.payment && open.payment.paymentStatus !== "PAID") {
-      throw new OpError("This clamp already has an open deployment. Open its record to update it or record LOCK.");
-    }
-  }
+/**
+ * Local-mode counterpart of `deploy_clamp` (Migration 016): an OFFICER deploys an
+ * AVAILABLE inventory clamp. The fine description and amount are copied from the
+ * fine type and the responsible officer is the caller.
+ */
+export function deployClamp(db: DatabaseShape, input: DeployInput, actorId: string, now = new Date()) {
+  deployingOfficer(db, actorId);
+  const fields = validateDeployment(input);
+  const fineType = activeFineTypeOrThrow(db, input.fineTypeId);
+  const clamp = db.clamps.find((item) => item.id === input.clampId);
+  if (!clamp) throw new OpError("Clamp record was not found");
+  if (clamp.status !== "AVAILABLE") throw new OpError("Only an AVAILABLE clamp can be deployed");
+  if (hasOpenDeployment(db, clamp.id)) throw new OpError("This clamp already has an open deployment");
 
   const stamp = now.toISOString();
-  const previousDeployment = clamp ? currentDeployment(db, clamp.id) : null;
-  if (!clamp) {
-    clamp = {
-      id: randomUUID(),
-      clampCode: code,
-      status: "AVAILABLE",
-      deviceId: deviceId || null,
-      releasedBy: null,
-      releasedAt: null,
-      createdAt: stamp,
-      updatedAt: stamp,
-    };
-    db.clamps.push(clamp);
-  } else {
-    clamp.status = "AVAILABLE";
-    clamp.deviceId = deviceId || clamp.deviceId;
-    clamp.releasedBy = null;
-    clamp.releasedAt = null;
-    clamp.updatedAt = stamp;
-  }
-
   const vehicle: VehicleRecord = {
     id: randomUUID(),
     clampId: clamp.id,
     vehicleRegistration: fields.registration,
     vehicleRegistrationNormalized: fields.normalized,
     vehicleDetails: fields.details,
-    fineDescription: fields.description,
-    fineAmount: fields.amount,
+    fineDescription: fineType.description,
+    fineAmount: fineType.amountRm,
     deploymentDate: input.deploymentDate,
-    officerId: input.officerId,
+    officerId: actorId,
+    fineTypeId: fineType.id,
     createdAt: stamp,
     updatedAt: stamp,
   };
   db.vehicleRecords.push(vehicle);
-
-  // A clamp registered again keeps its history, but any driver session that was
-  // never paid must stop resolving so an old QR link cannot pay a stale fine.
-  const revoked = revokeOpenSessions(db, clamp.id, actorId, now);
-  createSession(db, clamp.id, vehicle.id, fields.amount, now);
-
-  const carryOver = previousDeployment?.payment?.paymentStatus === "PAID"
-    ? ` Previous deployment ${previousDeployment.payment.paymentReference} remains paid and read-only.`
-    : "";
+  createSession(db, clamp.id, vehicle.id, fineType.amountRm, now);
   addLog(
-    db,
-    actorId,
-    clamp.id,
-    "CLAMP_REGISTERED",
-    `Registered ${clamp.clampCode} for ${fields.registration}. Status remains Available until physical LOCK is recorded.${carryOver} Revoked ${revoked} stale unpaid driver session(s).`,
+    db, actorId, clamp.id, "CLAMP_DEPLOYED",
+    `Deployed ${clamp.clampCode} on ${fields.registration} for ${fineType.code} (RM ${fineType.amountRm.toFixed(2)}). Status remains Available until physical LOCK is recorded.`,
     now,
   );
   return clamp.id;
 }
 
-export function registerNewDeployment(db: DatabaseShape, input: RegisterInput, actorId: string, now = new Date()) {
-  const code = input.clampCode.trim().toUpperCase();
-  if (db.clamps.some((clamp) => clamp.clampCode === code)) {
-    throw new OpError("This Clamp ID already exists. Open its record to manage or redeploy it.");
-  }
-  return registerDeployment(db, input, actorId, now);
-}
-
-export function updateDeployment(db: DatabaseShape, clampId: string, input: DeploymentPatch, actorId: string, now = new Date()) {
+/**
+ * Local-mode counterpart of `update_deployment_details`: keeping the fine type keeps
+ * the recorded fine; another fine type is re-read. The responsible officer is unchanged.
+ */
+export function updateDeployment(db: DatabaseShape, clampId: string, input: DeploymentInput, actorId: string, now = new Date()) {
+  deployingOfficer(db, actorId);
+  const fields = validateDeployment(input);
+  if (!input.fineTypeId) throw new OpError("Select a fine type.");
   const clamp = db.clamps.find((item) => item.id === clampId);
-  if (!clamp) throw new OpError("Clamp record was not found.");
-  if (clamp.status === "PAID_AWAITING_REMOVAL" || clamp.status === "RELEASED") {
-    throw new OpError("This deployment can no longer be edited.");
-  }
+  if (!clamp) throw new OpError("Clamp record was not found");
   const current = currentDeployment(db, clamp.id);
-  if (!current.vehicle || !current.payment) throw new OpError("This clamp has no open deployment to edit.");
-  if (current.payment.paymentStatus === "PAID") throw new OpError("Paid deployment details are locked.");
-  const fields = validateDeployment(db, input);
+  if (!current.vehicle) throw new OpError("Vehicle deployment record was not found");
+  if (!current.payment) throw new OpError("Payment record was not found");
+  if ((current.payment.paymentStatus !== "PENDING" && current.payment.paymentStatus !== "FAILED") || clamp.status === "PAID_AWAITING_REMOVAL" || clamp.status === "RELEASED") {
+    throw new OpError("This deployment can no longer be edited");
+  }
+  let description = current.vehicle.fineDescription;
+  let amount = current.vehicle.fineAmount;
+  if ((current.vehicle.fineTypeId ?? null) !== input.fineTypeId) {
+    const fineType = activeFineTypeOrThrow(db, input.fineTypeId);
+    description = fineType.description;
+    amount = fineType.amountRm;
+  }
   const previousPlate = current.vehicle.vehicleRegistration;
   current.vehicle.vehicleRegistration = fields.registration;
   current.vehicle.vehicleRegistrationNormalized = fields.normalized;
   current.vehicle.vehicleDetails = fields.details;
-  current.vehicle.fineDescription = fields.description;
-  current.vehicle.fineAmount = fields.amount;
+  current.vehicle.fineDescription = description;
+  current.vehicle.fineAmount = amount;
+  current.vehicle.fineTypeId = input.fineTypeId;
   current.vehicle.deploymentDate = input.deploymentDate;
-  current.vehicle.officerId = input.officerId;
   current.vehicle.updatedAt = now.toISOString();
-  current.payment.amount = fields.amount;
-  const plateNote = previousPlate === fields.registration ? "" : ` Registration changed from ${previousPlate} to ${fields.registration}.`;
-  if (previousPlate !== fields.registration) reissueSession(db, clamp.id, actorId, now);
-  addLog(db, actorId, clamp.id, "DEPLOYMENT_UPDATED", `Updated the open deployment for ${clamp.clampCode}.${plateNote}`, now);
+  current.payment.amount = amount;
+  const plateChanged = previousPlate !== fields.registration;
+  if (plateChanged) reissueSession(db, clamp.id, actorId, now);
+  addLog(db, actorId, clamp.id, "DEPLOYMENT_UPDATED",
+    `Updated the unpaid deployment for ${clamp.clampCode}.${plateChanged ? " Registration changed; the previous driver QR link no longer works." : ""}`, now);
 }
 
 export function recordLock(db: DatabaseShape, clampId: string, actorId: string | null, source: "officer" | "device", now = new Date()) {

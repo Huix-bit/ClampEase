@@ -20,12 +20,17 @@ const MIGRATION_011_RPCS = new Set([
 const MIGRATION_013_RPCS = new Set(["update_system_settings"]);
 const MIGRATION_014_RPCS = new Set(["list_pending_staff", "list_staff_members", "approve_staff_member", "admin_revoke_staff_member"]);
 const MIGRATION_015_RPCS = new Set(["update_my_profile"]);
+const MIGRATION_016_RPCS = new Set([
+  "create_fine_type", "update_fine_type", "set_fine_type_active", "register_clamp", "update_clamp_device",
+  "deploy_clamp", "update_deployment_details",
+]);
 
 function requiredMigration(name: string): string | null {
   if (MIGRATION_011_RPCS.has(name)) return "011";
   if (MIGRATION_013_RPCS.has(name)) return "013";
   if (MIGRATION_014_RPCS.has(name)) return "014";
   if (MIGRATION_015_RPCS.has(name)) return "015";
+  if (MIGRATION_016_RPCS.has(name)) return "016";
   return null;
 }
 
@@ -85,6 +90,16 @@ const KNOWN_SAFE_MESSAGES = new Set([
   "A staff account requires a verified email address",
   "Display name must be between 2 and 80 characters",
   "Staff profile was not found",
+  "Fine type details are invalid",
+  "Fine type was not found",
+  "Fine type is not available",
+  "A fine type with this code already exists",
+  "Clamp details are invalid",
+  "A clamp with this Clamp ID already exists",
+  "This device ID is already assigned to another clamp",
+  "Device ID can only be changed while the clamp is not deployed",
+  "Only an AVAILABLE clamp can be deployed",
+  "This clamp already has an open deployment",
 ]);
 
 function sanitizeDatabaseError(name: string, code?: string, rawMessage?: string): string {

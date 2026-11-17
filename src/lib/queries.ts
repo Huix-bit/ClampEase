@@ -1,7 +1,7 @@
 import "server-only";
 import { decryptToken, hashToken } from "@/lib/crypto";
 import { dataMode, read } from "@/lib/db/engine";
-import { currentDeployment, localStaffDirectory, paymentBySessionToken, publicProfile } from "@/lib/db/logic";
+import { activeFineTypes, allFineTypes, clampInventory, currentDeployment, deployableClamps, localStaffDirectory, paymentBySessionToken, publicProfile } from "@/lib/db/logic";
 import { appUrl, formatDate } from "@/lib/format";
 import { normaliseRegistration } from "@/lib/registration";
 import type {
@@ -165,8 +165,19 @@ export async function clampDirectory(params: { q?: string; status?: string; sort
   });
 }
 
-export async function listOfficers() {
-  return read((db) => db.profiles.filter((profile) => !profile.revokedAt).map((profile) => publicProfile(profile)).sort((a, b) => a.fullName.localeCompare(b.fullName)));
+/** Deployment form choices: AVAILABLE clamps without an open deployment, and active fine types. */
+export async function deploymentOptions() {
+  return read((db) => ({ clamps: deployableClamps(db), fineTypes: activeFineTypes(db) }));
+}
+
+/** ADMIN fine type management (Supabase RLS returns inactive rows to ADMIN only). */
+export async function fineTypeDirectory() {
+  return read((db) => allFineTypes(db));
+}
+
+/** ADMIN clamp inventory. */
+export async function inventoryDirectory() {
+  return read((db) => clampInventory(db));
 }
 
 /** ADMIN staff directory. Supabase mode uses the Migration 014 RPCs (the ADMIN check is in the database). */

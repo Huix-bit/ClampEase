@@ -1,0 +1,110 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { requireOfficer } from "@/lib/auth";
+import { addClamp, createFineType, setFineTypeActive, updateClampDevice, updateFineType } from "@/lib/db/logic";
+import { commit, dataMode } from "@/lib/db/engine";
+import { OpError, rethrowIfRedirect } from "@/lib/errors";
+import { callStaffRpc, isMissingSupabaseRpc, isSupabaseDatabaseError } from "@/lib/supabase/rpc";
+import type { ActionState } from "@/lib/types";
+
+/**
+ * ADMIN-only fine type and clamp inventory management. Supabase mode calls the
+ * Migration 016 RPCs, which re-check the trusted ADMIN claim and audit each change.
+ */
+function catalogError(error: unknown, fallback: string): ActionState {
+  // requireOfficer() redirects a signed-out user; never swallow that.
+  rethrowIfRedirect(error);
+  if (isMissingSupabaseRpc(error)) return { error: error.userMessage };
+  if (error instanceof OpError) return { error: error.message };
+  if (isSupabaseDatabaseError(error)) return { error: error.userMessage };
+  return { error: fallback };
+}
+
+async function requireAdmin() {
+  const officer = await requireOfficer();
+  if (officer.role !== "ADMIN") throw new OpError("Only an administrator may change fine types or the clamp inventory.");
+  return officer;
+}
+
+function amountFrom(formData: FormData) {
+  const raw = String(formData.get("amountRm") ?? "").trim();
+  return /^\d{1,6}(\.\d{1,2})?$/.test(raw) ? Number(raw) : Number.NaN;
+}
+
+export async function createFineTypeAction(_previous: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    const officer = await requireAdmin();
+    const input = {
+      code: String(formData.get("code") || ""),
+      description: String(formData.get("description") || ""),
+      amountRm: amountFrom(formData),
+    };
+    if (dataMode() === "supabase") {
+      await callStaffRpc("create_fine_type", { p_code: input.code, p_description: input.description, p_amount_rm: input.amountRm }, "write");
+    } else await commit((db) => createFineType(db, officer.id, input));
+    revalidatePath("/admin/fine-types");
+    return { notice: `Fine type ${input.code.trim().toUpperCase()} added.` };
+  } catch (error) {
+    return catalogError(error, "The fine type could not be added. Please try again.");
+  }
+}
+
+export async function updateFineTypeAction(fineTypeId: string, _previous: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    const officer = await requireAdmin();
+    const input = { description: String(formData.get("description") || ""), amountRm: amountFrom(formData) };
+    if (dataMode() === "supabase") {
+      await callStaffRpc("update_fine_type", { p_fine_type_id: fineTypeId, p_description: input.description, p_amount_rm: input.amountRm }, "write");
+    } else await commit((db) => updateFineType(db, officer.id, fineTypeId, input));
+    revalidatePath("/admin/fine-types");
+    return { notice: "Saved. Existing deployments keep their recorded amount." };
+  } catch (error) {
+    return catalogError(error, "The fine type could not be saved. Please try again.");
+  }
+}
+
+export async function setFineTypeActiveAction(fineTypeId: string, active: boolean, _previous: ActionState, _formData: FormData): Promise<ActionState> {
+  void _formData;
+  try {
+    const officer = await requireAdmin();
+    if (dataMode() === "supabase") {
+      await callStaffRpc("set_fine_type_active", { p_fine_type_id: fineTypeId, p_active: active }, "write");
+    } else await commit((db) => setFineTypeActive(db, officer.id, fineTypeId, active));
+    revalidatePath("/admin/fine-types");
+    return { notice: active ? "Fine type reactivated." : "Fine type deactivated." };
+  } catch (error) {
+    return catalogError(error, "The fine type could not be updated. Please try again.");
+  }
+}
+
+export async function addClampAction(_previous: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    const officer = await requireAdmin();
+    const code = String(formData.get("clampCode") || "");
+    const deviceId = String(formData.get("deviceId") || "").trim() || null;
+    if (dataMode() === "supabase") {
+      await callStaffRpc("register_clamp", { p_clamp_code: code, p_device_id: deviceId }, "write");
+    } else await commit((db) => addClamp(db, officer.id, code, deviceId));
+    revalidatePath("/admin/inventory");
+    revalidatePath("/admin/clamps");
+    return { notice: `${code.trim().toUpperCase()} added to the inventory.` };
+  } catch (error) {
+    return catalogError(error, "The clamp could not be added. Please try again.");
+  }
+}
+
+export async function updateClampDeviceAction(clampId: string, _previous: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    const officer = await requireAdmin();
+    const deviceId = String(formData.get("deviceId") || "").trim() || null;
+    if (dataMode() === "supabase") {
+      await callStaffRpc("update_clamp_device", { p_clamp_id: clampId, p_device_id: deviceId }, "write");
+    } else await commit((db) => updateClampDevice(db, officer.id, clampId, deviceId));
+    revalidatePath("/admin/inventory");
+    revalidatePath(`/admin/clamps/${clampId}`);
+    return { notice: "Device ID saved." };
+  } catch (error) {
+    return catalogError(error, "The device ID could not be saved. Please try again.");
+  }
+}

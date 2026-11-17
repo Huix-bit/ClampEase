@@ -1,4 +1,4 @@
-import type { ActivityLog, Clamp, DatabaseShape, Payment, Profile, SystemSettings, TamperAlert, VehicleRecord } from "@/lib/types";
+import type { ActivityLog, Clamp, DatabaseShape, FineType, Payment, Profile, SystemSettings, TamperAlert, VehicleRecord } from "@/lib/types";
 
 type Row = Record<string, unknown>;
 
@@ -72,6 +72,20 @@ export function vehicleFromRow(row: Row): VehicleRecord {
     fineAmount: numberValue(row.fine_amount),
     deploymentDate: String(row.deployment_date).slice(0, 10),
     officerId: String(row.officer_id),
+    fineTypeId: text(row.fine_type_id),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
+}
+
+export function fineTypeFromRow(row: Row): FineType {
+  return {
+    id: String(row.id),
+    code: String(row.code),
+    description: String(row.description),
+    amountRm: numberValue(row.amount_rm),
+    active: Boolean(row.active),
+    isSample: Boolean(row.is_sample),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -88,6 +102,7 @@ export function vehicleToRow(record: VehicleRecord) {
     fine_amount: record.fineAmount,
     deployment_date: record.deploymentDate,
     officer_id: record.officerId,
+    fine_type_id: record.fineTypeId ?? null,
     created_at: record.createdAt,
     updated_at: record.updatedAt,
   };

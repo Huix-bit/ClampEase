@@ -5,7 +5,7 @@ import QRCode from "qrcode";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import { requireOfficer } from "@/lib/auth";
 import { reissueDriverSessionAction, updateDeploymentAction } from "@/lib/actions/clamps";
-import { clampDetail, listOfficers } from "@/lib/queries";
+import { clampDetail, deploymentOptions } from "@/lib/queries";
 import { formatDate, formatDateTime, formatRM } from "@/lib/format";
 import AdminNavigation from "../../AdminNavigation";
 import DeploymentForm from "../DeploymentForm";
@@ -15,12 +15,14 @@ import RedeployForm from "../RedeployForm";
 
 export default async function ClampDetailsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [officer, detail, officers] = await Promise.all([requireOfficer(), clampDetail(id), listOfficers()]);
+  const [officer, detail, options] = await Promise.all([requireOfficer(), clampDetail(id), deploymentOptions()]);
   if (!detail) notFound();
 
   const vehicle = detail.currentVehicle;
   const payment = detail.currentPayment;
-  const canEdit = Boolean(vehicle && payment && payment.status !== "PAID" && detail.clamp.status !== "PAID_AWAITING_REMOVAL" && detail.clamp.status !== "RELEASED");
+  // Deployment edits and physical LOCK are OFFICER duties (Migration 016); ADMIN views read-only.
+  const isOfficer = officer.role === "OFFICER";
+  const canEdit = isOfficer && Boolean(vehicle && payment && (payment.status === "PENDING" || payment.status === "FAILED") && detail.clamp.status !== "PAID_AWAITING_REMOVAL" && detail.clamp.status !== "RELEASED");
   const canReissue = Boolean(payment && payment.status !== "PAID" && detail.clamp.status !== "PAID_AWAITING_REMOVAL" && detail.clamp.status !== "RELEASED");
   const qrImage = detail.driverUrl ? await QRCode.toDataURL(detail.driverUrl, { width: 320, margin: 2, errorCorrectionLevel: "M" }) : null;
 
@@ -59,11 +61,13 @@ export default async function ClampDetailsPage({ params }: { params: Promise<{ i
           </section>
         </div>
 
-        {detail.clamp.status === "AVAILABLE" && vehicle && payment && payment.status !== "PAID" && <section className="admin-section lock-section"><div className="section-heading"><div><h2>Confirm physical clamp lock</h2></div></div><p className="lock-context">Review the vehicle and deployment details above. Confirm only after the clamp has actually been attached and physically locked.</p><PhysicalLockForm clampId={detail.clamp.id} /></section>}
+        {!isOfficer && detail.clamp.status === "AVAILABLE" && vehicle && payment && payment.status !== "PAID" && <p className="read-only-note">Waiting for the responsible Officer to confirm physical LOCK. Administrators have read-only access to deployments.</p>}
+
+        {isOfficer && detail.clamp.status === "AVAILABLE" && vehicle && payment && payment.status !== "PAID" && <section className="admin-section lock-section"><div className="section-heading"><div><h2>Confirm physical clamp lock</h2></div></div><p className="lock-context">Review the vehicle and deployment details above. Confirm only after the clamp has actually been attached and physically locked.</p><PhysicalLockForm clampId={detail.clamp.id} /></section>}
 
         {detail.clamp.status === "RELEASED" && (officer.role === "ADMIN" || officer.role === "OFFICER") && <section className="admin-section lock-section"><div className="section-heading"><div><h2>Return clamp to service</h2></div></div><p className="lock-context">This clamp has been physically removed and released. Return it to service once it has been inspected and is ready for the next vehicle.</p><RedeployForm clampId={detail.clamp.id} /></section>}
 
-        {canEdit && vehicle && <section className="admin-section form-section deployment-edit-section"><div className="section-heading"><div><h2>Edit deployment details</h2></div></div><DeploymentForm action={updateDeploymentAction.bind(null, detail.clamp.id)} initial={{ vehicleRegistration: vehicle.vehicleRegistration, vehicleDetails: vehicle.vehicleDetails, fineDescription: vehicle.fineDescription, fineAmount: payment?.amount ?? vehicle.fineAmount, deploymentDate: vehicle.deploymentDate, officerId: vehicle.officerId }} officers={officers} clampCode={detail.clamp.clampCode} editing /></section>}
+        {canEdit && vehicle && <section className="admin-section form-section deployment-edit-section"><div className="section-heading"><div><h2>Edit deployment details</h2></div></div><DeploymentForm action={updateDeploymentAction.bind(null, detail.clamp.id)} initial={{ fineTypeId: vehicle.fineTypeId ?? null, vehicleRegistration: vehicle.vehicleRegistration, vehicleDetails: vehicle.vehicleDetails, deploymentDate: vehicle.deploymentDate }} fineTypes={options.fineTypes} recordedFine={{ description: vehicle.fineDescription, amount: payment?.amount ?? vehicle.fineAmount }} officerName={detail.vehicles.find((record) => record.id === vehicle.id)?.officerName || "—"} clampCode={detail.clamp.clampCode} deviceId={detail.clamp.deviceId} editing /></section>}
 
         <section className="admin-section history-section"><div className="section-heading"><div><h2>Activity history</h2></div><span>{detail.activity.length} records</span></div>{detail.activity.length ? <ul className="activity-list">{detail.activity.map((item, index) => <li key={`${item.createdAt}-${index}`}><span className="activity-marker" /><div><strong>{item.action.replaceAll("_", " ")}</strong><p>{item.description}</p><small>{item.userName} · {formatDateTime(item.createdAt)}</small></div></li>)}</ul> : <p className="empty-state">No activity recorded.</p>}</section>
       </div>

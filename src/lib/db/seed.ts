@@ -4,7 +4,7 @@ import { randomUUID } from "crypto";
 import { decryptToken } from "@/lib/crypto";
 import { todayInKualaLumpur } from "@/lib/format";
 import type { DatabaseShape, Profile } from "@/lib/types";
-import { confirmRemoval, failSimulatedPayment, paymentForVehicle, registerDeployment, savePayer, completeSimulatedPayment, latestVehicle, recordLock } from "@/lib/db/logic";
+import { addClamp, confirmRemoval, deployClamp, failSimulatedPayment, paymentForVehicle, sampleFineTypes, savePayer, completeSimulatedPayment, latestVehicle, recordLock } from "@/lib/db/logic";
 
 export const DEMO_PASSWORD = "ClampEase#2026";
 
@@ -38,47 +38,43 @@ export async function createSeed() {
       profile(DANIEL, "Daniel Wong", "daniel.wong@clampease.test", "OFFICER", passwordHash, createdAt),
       profile(NURUL, "Nurul Izzati", "nurul.izzati@clampease.test", "OFFICER", passwordHash, createdAt),
     ],
-    clamps: [
-      {
-        id: "c4000000-0000-4000-8000-000000000004",
-        clampCode: "CE-CLP-004",
-        status: "AVAILABLE",
-        deviceId: null,
-        releasedBy: null,
-        releasedAt: null,
-        createdAt,
-        updatedAt: createdAt,
-      },
-    ],
+    clamps: [],
     vehicleRecords: [],
     payments: [],
     tamperAlerts: [],
     activityLogs: [],
     settings: { telegramNotificationsEnabled: true },
+    fineTypes: sampleFineTypes(daysAgo(30)),
   };
 
+  // The ADMIN registers the clamp inventory; OFFICERs deploy clamps with a fine type.
+  const inventory: Array<[code: string, deviceId: string | null]> = [
+    ["CE-CLP-001", "ESP32-DEMO-01"], ["CE-CLP-002", "ESP32-DEMO-02"], ["CE-CLP-003", null], ["CE-CLP-004", null],
+    ["CE-CLP-005", "ESP32-DEMO-05"], ["CE-CLP-006", null], ["CE-CLP-007", null], ["CE-CLP-008", "ESP32-DEMO-08"],
+  ];
+  for (const [code, deviceId] of inventory) addClamp(db, AMIRAH, code, deviceId, daysAgo(30));
+
   const deployments = [
-    { code: "CE-CLP-001", plate: "ABC 1234", details: "Perodua Myvi, silver", fine: "Parking in a no-parking zone", amount: 80, officer: AMIRAH, when: daysAgo(0), deviceId: "ESP32-DEMO-01", lock: true },
-    { code: "CE-CLP-002", plate: "BKD 9081", details: "Honda City, white", fine: "Obstructing an emergency access", amount: 150, officer: DANIEL, when: daysAgo(1), deviceId: "ESP32-DEMO-02", lock: true },
-    { code: "CE-CLP-003", plate: "JHR 5520", details: "Proton Saga, red", fine: "Parking after the allowed time", amount: 50, officer: NURUL, when: daysAgo(6), deviceId: "", lock: true },
-    { code: "CE-CLP-005", plate: "QTR 4412", details: "Toyota Vios, black", fine: "Parking beyond a marked bay", amount: 100, officer: DANIEL, when: daysAgo(2), deviceId: "ESP32-DEMO-05", lock: true },
-    { code: "CE-CLP-006", plate: "VBH 3309", details: "Mazda 3, blue", fine: "Stopping in a bus lane", amount: 60, officer: AMIRAH, when: daysAgo(3), deviceId: "", lock: true },
-    { code: "CE-CLP-007", plate: "KLM 7781", details: "Nissan Almera, grey", fine: "Parking on a yellow line", amount: 120, officer: NURUL, when: daysAgo(20), deviceId: "", lock: true },
+    { code: "CE-CLP-001", plate: "ABC 1234", details: "Perodua Myvi, silver", fine: "NO-PARKING", officer: DANIEL, when: daysAgo(0) },
+    { code: "CE-CLP-002", plate: "BKD 9081", details: "Honda City, white", fine: "EMERGENCY", officer: DANIEL, when: daysAgo(1) },
+    { code: "CE-CLP-003", plate: "JHR 5520", details: "Proton Saga, red", fine: "OVERSTAY", officer: NURUL, when: daysAgo(6) },
+    { code: "CE-CLP-005", plate: "QTR 4412", details: "Toyota Vios, black", fine: "DOUBLE-PARK", officer: DANIEL, when: daysAgo(2) },
+    { code: "CE-CLP-006", plate: "VBH 3309", details: "Mazda 3, blue", fine: "BUS-LANE", officer: NURUL, when: daysAgo(3) },
+    { code: "CE-CLP-007", plate: "KLM 7781", details: "Nissan Almera, grey", fine: "NO-PARKING", officer: NURUL, when: daysAgo(20) },
   ];
 
   for (const item of deployments) {
-    registerDeployment(db, {
-      clampCode: item.code,
+    const clamp = db.clamps.find((record) => record.clampCode === item.code);
+    const fineType = db.fineTypes?.find((record) => record.code === item.fine);
+    if (!clamp || !fineType) continue;
+    deployClamp(db, {
+      clampId: clamp.id,
+      fineTypeId: fineType.id,
       vehicleRegistration: item.plate,
       vehicleDetails: item.details,
-      fineDescription: item.fine,
-      fineAmount: item.amount,
       deploymentDate: todayInKualaLumpur(item.when),
-      officerId: item.officer,
-      deviceId: item.deviceId,
     }, item.officer, item.when);
-    const clamp = db.clamps.find((record) => record.clampCode === item.code);
-    if (clamp && item.lock) recordLock(db, clamp.id, item.officer, "officer", new Date(item.when.getTime() + 15 * 60 * 1000));
+    recordLock(db, clamp.id, item.officer, "officer", new Date(item.when.getTime() + 15 * 60 * 1000));
   }
 
   const paid = (code: string, payer: { fullName: string; phone: string; email: string }, when: Date) => {

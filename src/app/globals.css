@@ -801,6 +801,85 @@ a:focus-visible {
   font-weight: 600;
 }
 
+.section-note {
+  max-width: 760px;
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.catalog-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  align-items: end;
+  gap: 12px 16px;
+  margin: 0 0 24px;
+}
+
+.catalog-form .catalog-wide {
+  grid-column: span 2;
+}
+
+.catalog-form .action-link,
+.catalog-row-form .small-action {
+  border: 0;
+  cursor: pointer;
+}
+
+.catalog-form .form-error,
+.catalog-form .lock-note {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.catalog-row-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 260px;
+}
+
+.catalog-row-form input {
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.catalog-row-form input[name="description"] {
+  flex: 1 1 260px;
+}
+
+.catalog-row-form input[name="amountRm"] {
+  width: 110px;
+}
+
+.catalog-row-form .form-error,
+.catalog-row-form .lock-note {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.sample-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--line);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+@media (max-width: 640px) {
+  .catalog-form .catalog-wide {
+    grid-column: auto;
+  }
+}
+
 .profile-forms {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));

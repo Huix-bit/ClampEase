@@ -3,7 +3,7 @@ begin;
 create schema if not exists extensions;
 create extension if not exists pgtap with schema extensions;
 
-select plan(154);
+select plan(144);
 
 select results_eq(
   $$
@@ -47,7 +47,8 @@ insert into public.clamps (id, clamp_code, status) values
   ('b0000000-0000-4000-8000-000000000001', 'RLS-TEST-01', 'AVAILABLE'),
   ('b0000000-0000-4000-8000-000000000002', 'RLS-TEST-02', 'PAID_AWAITING_REMOVAL'),
   ('b0000000-0000-4000-8000-000000000003', 'RLS-NO-VEH', 'AVAILABLE'),
-  ('b0000000-0000-4000-8000-000000000004', 'RLS-NO-PAY', 'AVAILABLE');
+  ('b0000000-0000-4000-8000-000000000004', 'RLS-NO-PAY', 'AVAILABLE'),
+  ('b0000000-0000-4000-8000-000000000005', 'RPC-TST-01', 'AVAILABLE');
 
 insert into public.vehicle_records (
   id, clamp_id, vehicle_registration, vehicle_registration_normalized, vehicle_details,
@@ -86,7 +87,7 @@ insert into public.payments (
 insert into public.activity_logs (id, clamp_id, action, description)
 values ('e0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001', 'TEST', 'RLS test fixture');
 
-select is((select role from public.profiles where id = 'a0000000-0000-4000-8000-000000000003'), 'OFFICER', 'profile trigger ignores user-editable role metadata');
+select is((select count(*)::integer from public.profiles where id = 'a0000000-0000-4000-8000-000000000003'), 0, 'profile trigger creates no profile from user-editable role metadata (trusted claim required)');
 select is(has_table_privilege('anon', 'public.clamps', 'SELECT'), false, 'anon has no direct clamp table grant');
 select is(has_table_privilege('anon', 'public.payments', 'SELECT'), false, 'anon has no direct payment table grant');
 select is(has_table_privilege('authenticated', 'public.clamps', 'TRUNCATE'), false, 'authenticated cannot truncate operational tables');
@@ -188,8 +189,8 @@ select is((
 select is(has_function_privilege('anon', 'public.payment_payer_details(uuid)', 'EXECUTE'), false, 'anon cannot execute audited payer-details RPC');
 select is((
   select count(*)::integer from (values
-    ('public.create_clamp_deployment(text,text,text,text,text,numeric,date,uuid,text,text,timestamp with time zone)', true, false),
-    ('public.update_clamp_deployment(uuid,text,text,text,numeric,date,uuid,text,text,timestamp with time zone)', true, false),
+    ('public.deploy_clamp(uuid,uuid,text,text,date,text,text,timestamp with time zone)', true, false),
+    ('public.update_deployment_details(uuid,uuid,text,text,date,text,text,timestamp with time zone)', true, false),
     ('public.reissue_driver_session(uuid,text,text,timestamp with time zone)', true, false),
     ('public.acknowledge_tamper_alert(uuid)', true, false),
     ('public.clamp_driver_session_ciphertext(uuid)', true, false),
@@ -208,8 +209,8 @@ select is((
   select count(*)::integer from pg_catalog.pg_proc p
   cross join lateral pg_catalog.aclexplode(coalesce(p.proacl, pg_catalog.acldefault('f', p.proowner))) a
   where p.oid in (
-    'public.create_clamp_deployment(text,text,text,text,text,numeric,date,uuid,text,text,timestamptz)'::regprocedure,
-    'public.update_clamp_deployment(uuid,text,text,text,numeric,date,uuid,text,text,timestamptz)'::regprocedure,
+    'public.deploy_clamp(uuid,uuid,text,text,date,text,text,timestamptz)'::regprocedure,
+    'public.update_deployment_details(uuid,uuid,text,text,date,text,text,timestamptz)'::regprocedure,
     'public.reissue_driver_session(uuid,text,text,timestamptz)'::regprocedure,
     'public.acknowledge_tamper_alert(uuid)'::regprocedure,
     'public.settle_simulated_payment_dev_only(text,text,text,text,text,text,text,text)'::regprocedure,
@@ -226,7 +227,7 @@ select is(has_function_privilege('anon', 'public.admin_payment_receipt_ciphertex
 select is(has_function_privilege('anon', 'public.clamp_driver_session_ciphertext(uuid)', 'EXECUTE'), false, 'anon cannot access staff QR session lookup');
 select is((select count(*)::integer from pg_catalog.pg_proc p
   where p.pronamespace='public'::regnamespace
-    and p.proname = any(array['verify_driver_session_for_app','create_clamp_deployment','update_clamp_deployment',
+    and p.proname = any(array['verify_driver_session_for_app','deploy_clamp','update_deployment_details',
       'reissue_driver_session','settle_simulated_payment_dev_only','driver_session_identity','driver_session_context',
       'driver_session_status','driver_receipt_ciphertext','clamp_driver_session_ciphertext','admin_payment_receipt_ciphertext','acknowledge_tamper_alert','confirm_physical_removal'])
     and p.prosecdef
@@ -255,7 +256,7 @@ select is(public.driver_session_status(repeat('x',43)), 'INVALID', 'unknown sess
 select is((select count(*)::integer from public.verify_driver_session(repeat('a', 43), 'WRONG')), 0, 'driver RPC reveals no details for an incorrect plate');
 select is((select count(*)::integer from public.verify_driver_session(repeat('a', 43), 'AB 1234')), 1, 'driver RPC reveals a matching session to the driver');
 select is((select count(*)::integer from public.get_driver_receipt(repeat('b', 43))), 1, 'driver can fetch the receipt fields for a paid token');
-select lives_ok($$select attempt.n from generate_series(1, 5) as attempt(n) cross join lateral public.verify_driver_session(repeat('a', 43), 'WRONG')$$, 'driver verification attempts can be recorded without exposing data');
+select lives_ok($$select attempt.n from generate_series(1, 5) as attempt(n) cross join lateral public.verify_driver_session(repeat('a', 43), 'WRONG' || attempt.n)$$, 'driver verification attempts can be recorded without exposing data');
 select is((select count(*)::integer from public.verify_driver_session(repeat('a', 43), 'AB 1234')), 0, 'five incorrect attempts lock the driver session');
 select is(has_function_privilege('anon', 'public.confirm_physical_lock(uuid)', 'EXECUTE'), false, 'anon cannot execute staff LOCK RPC');
 select is(public.driver_session_identity(null), null, 'driver identity RPC safely rejects a NULL token');
@@ -304,109 +305,60 @@ select throws_ok($$select * from public.payment_payer_details('d0000000-0000-400
 select throws_ok($$update public.tamper_alerts set alert_status='ACKNOWLEDGED'$$, '42501', null,
   'OFFICER cannot bypass the audited tamper acknowledgement RPC');
 select throws_ok($$update public.profiles set role = 'ADMIN' where id = auth.uid()$$, '42501', null, 'OFFICER cannot change role column');
-select is((with changed as (update public.system_settings set telegram_notifications_enabled = false returning id) select count(*)::integer from changed), 0, 'OFFICER cannot update admin-only system settings');
+select throws_ok($$update public.system_settings set telegram_notifications_enabled = false$$, '42501', null, 'OFFICER cannot update admin-only system settings');
 select throws_ok($$update public.system_settings set simulated_payments_enabled = false where id=1$$,
   '42501', null, 'OFFICER cannot change the development-only simulation switch');
-select throws_ok($$select public.create_clamp_deployment(
-  null, null, 'GH 1234', 'Test vehicle', 'Required input test deployment', 25.00, current_date,
-  auth.uid(), repeat('a',64), 'cipher', now()+interval '14 days'
-)$$, '22023', null, 'deployment creation rejects a NULL required clamp code');
-select throws_ok($$select public.create_clamp_deployment(
-  'NULL-TEST', null, null, 'Test vehicle', 'Required input test deployment', 25.00, current_date,
-  auth.uid(), repeat('a',64), 'cipher', now()+interval '14 days'
-)$$, '22023', null, 'deployment creation rejects a NULL required registration');
-select throws_ok($$select public.create_clamp_deployment(
-  'NULL-TEST', null, 'GH 1234', null, 'Required input test deployment', 25.00, current_date,
-  auth.uid(), repeat('a',64), 'cipher', now()+interval '14 days'
-)$$, '22023', null, 'deployment creation rejects NULL required vehicle details');
-select throws_ok($$select public.create_clamp_deployment(
-  'NULL-TEST', null, 'GH 1234', 'Test vehicle', null, 25.00, current_date,
-  auth.uid(), repeat('a',64), 'cipher', now()+interval '14 days'
-)$$, '22023', null, 'deployment creation rejects a NULL required fine description');
-select throws_ok($$select public.create_clamp_deployment(
-  'NULL-TEST', null, 'GH 1234', 'Test vehicle', 'Required input test deployment', null, current_date,
-  auth.uid(), repeat('a',64), 'cipher', now()+interval '14 days'
-)$$, '22023', null, 'deployment creation rejects a NULL required fine amount');
-select throws_ok($$select public.create_clamp_deployment(
-  'NULL-TEST', null, 'GH 1234', 'Test vehicle', 'Required input test deployment', 25.00, null,
-  auth.uid(), repeat('a',64), 'cipher', now()+interval '14 days'
-)$$, '22023', null, 'deployment creation rejects a NULL required deployment date');
-select throws_ok($$select public.create_clamp_deployment(
-  'NULL-TEST', null, 'GH 1234', 'Test vehicle', 'Required input test deployment', 25.00, current_date,
-  null, repeat('a',64), 'cipher', now()+interval '14 days'
-)$$, '22023', null, 'deployment creation rejects a NULL required officer ID');
-select throws_ok($$select public.create_clamp_deployment(
-  'NULL-TEST', null, 'GH 1234', 'Test vehicle', 'Required input test deployment', 25.00, current_date,
-  auth.uid(), null, 'cipher', now()+interval '14 days'
-)$$, '22023', null, 'deployment creation rejects a NULL required token hash');
-select throws_ok($$select public.create_clamp_deployment(
-  'NULL-TEST', null, 'GH 1234', 'Test vehicle', 'Required input test deployment', 25.00, current_date,
-  auth.uid(), repeat('a',64), null, now()+interval '14 days'
-)$$, '22023', null, 'deployment creation rejects NULL required token ciphertext');
-select throws_ok($$select public.create_clamp_deployment(
-  'NULL-TEST', null, 'GH 1234', 'Test vehicle', 'Required input test deployment', 25.00, current_date,
-  auth.uid(), repeat('a',64), 'cipher', null
-)$$, '22023', null, 'deployment creation rejects a NULL required expiry');
-select throws_ok($$select public.create_clamp_deployment(
-  'RPC-UNAUTH', null, 'GH 1234', 'Test vehicle', 'Unauthorized assignment test', 25.00, current_date,
-  'a0000000-0000-4000-8000-000000000001', repeat('a',64), 'cipher', now()+interval '14 days'
-)$$, '42501', null, 'OFFICER cannot assign a deployment to a different staff member');
-select throws_ok($$select public.create_clamp_deployment(
-  'RPC-UNAUTH-UNKNOWN', null, 'GH 1234', 'Test vehicle', 'Unknown assignment test', 25.00, current_date,
-  'f0000000-0000-4000-8000-000000000099', repeat('a',64), 'cipher', now()+interval '14 days'
-)$$, '42501', null, 'OFFICER receives the same authorization error for an unknown target UUID');
-select throws_ok($$select public.update_clamp_deployment(
-  'f0000000-0000-4000-8000-000000000001', 'AB 1234', 'Test vehicle', 'Missing clamp test fine', 25.00, current_date,
-  auth.uid(), repeat('a',64), 'cipher', now()+interval '14 days'
+select throws_ok($$select public.deploy_clamp(
+  null, (select id from public.fine_types where code='OVERSTAY'), 'GH 1234', 'Test vehicle', current_date, repeat('a',64), 'cipher', now()+interval '14 days'
+)$$, 'P0002', null, 'deployment rejects a NULL clamp ID');
+select throws_ok($$select public.deploy_clamp(
+  'b0000000-0000-4000-8000-000000000005', null, 'GH 1234', 'Test vehicle', current_date, repeat('a',64), 'cipher', now()+interval '14 days'
+)$$, '22023', null, 'deployment rejects a NULL fine type');
+select throws_ok($$select public.deploy_clamp(
+  'b0000000-0000-4000-8000-000000000005', (select id from public.fine_types where code='OVERSTAY'), null, 'Test vehicle', current_date, repeat('a',64), 'cipher', now()+interval '14 days'
+)$$, '22023', null, 'deployment rejects a NULL required registration');
+select throws_ok($$select public.deploy_clamp(
+  'b0000000-0000-4000-8000-000000000005', (select id from public.fine_types where code='OVERSTAY'), 'GH 1234', null, current_date, repeat('a',64), 'cipher', now()+interval '14 days'
+)$$, '22023', null, 'deployment rejects NULL required vehicle details');
+select throws_ok($$select public.deploy_clamp(
+  'b0000000-0000-4000-8000-000000000005', (select id from public.fine_types where code='OVERSTAY'), 'GH 1234', 'Test vehicle', null, repeat('a',64), 'cipher', now()+interval '14 days'
+)$$, '22023', null, 'deployment rejects a NULL required deployment date');
+select throws_ok($$select public.deploy_clamp(
+  'b0000000-0000-4000-8000-000000000005', (select id from public.fine_types where code='OVERSTAY'), 'GH 1234', 'Test vehicle', current_date, null, 'cipher', now()+interval '14 days'
+)$$, '22023', null, 'deployment rejects a NULL required token hash');
+select throws_ok($$select public.deploy_clamp(
+  'b0000000-0000-4000-8000-000000000005', (select id from public.fine_types where code='OVERSTAY'), 'GH 1234', 'Test vehicle', current_date, repeat('a',64), null, now()+interval '14 days'
+)$$, '22023', null, 'deployment rejects NULL required token ciphertext');
+select throws_ok($$select public.deploy_clamp(
+  'b0000000-0000-4000-8000-000000000005', (select id from public.fine_types where code='OVERSTAY'), 'GH 1234', 'Test vehicle', current_date, repeat('a',64), 'cipher', null
+)$$, '22023', null, 'deployment rejects a NULL required expiry');
+select throws_ok($$select public.deploy_clamp(
+  'b0000000-0000-4000-8000-000000000002', (select id from public.fine_types where code='OVERSTAY'), 'GH 1234', 'Test vehicle', current_date, repeat('a',64), 'cipher', now()+interval '14 days'
+)$$, '23514', null, 'deployment rejects a clamp that is not AVAILABLE');
+select throws_ok($$select public.update_deployment_details(
+  'f0000000-0000-4000-8000-000000000001', (select id from public.fine_types where code='OVERSTAY'), 'AB 1234', 'Test vehicle', current_date, repeat('a',64), 'cipher', now()+interval '14 days'
 )$$, 'P0002', null, 'deployment edit explicitly rejects a missing clamp');
-select throws_ok($$select public.update_clamp_deployment(
-  'b0000000-0000-4000-8000-000000000003', 'AB 1234', 'Test vehicle', 'Missing vehicle test fine', 25.00, current_date,
-  auth.uid(), repeat('a',64), 'cipher', now()+interval '14 days'
+select throws_ok($$select public.update_deployment_details(
+  'b0000000-0000-4000-8000-000000000003', (select id from public.fine_types where code='OVERSTAY'), 'AB 1234', 'Test vehicle', current_date, repeat('a',64), 'cipher', now()+interval '14 days'
 )$$, 'P0002', null, 'deployment edit explicitly rejects a missing vehicle record');
-select throws_ok($$select public.update_clamp_deployment(
-  'b0000000-0000-4000-8000-000000000004', 'EF 9012', 'Vehicle without payment', 'Missing payment test fine', 20.00, current_date,
-  auth.uid(), repeat('a',64), 'cipher', now()+interval '14 days'
+select throws_ok($$select public.update_deployment_details(
+  'b0000000-0000-4000-8000-000000000004', (select id from public.fine_types where code='OVERSTAY'), 'EF 9012', 'Vehicle without payment', current_date, repeat('a',64), 'cipher', now()+interval '14 days'
 )$$, 'P0002', null, 'deployment edit explicitly rejects a missing payment record');
-select throws_ok($$select public.update_clamp_deployment(
-  'b0000000-0000-4000-8000-000000000001', 'AB 1234', 'Test vehicle', 'Null amount test fine', null, current_date,
-  auth.uid(), repeat('a',64), 'cipher', now()+interval '14 days'
-)$$, '22023', null, 'deployment edit rejects a NULL required fine amount');
-select throws_ok($$select public.update_clamp_deployment(
-  null, 'AB 1234', 'Test vehicle', 'NULL input test fine', 25.00, current_date,
-  auth.uid(), repeat('a',64), 'cipher', now()+interval '14 days'
+select throws_ok($$select public.update_deployment_details(
+  null, (select id from public.fine_types where code='OVERSTAY'), 'AB 1234', 'Test vehicle', current_date, repeat('a',64), 'cipher', now()+interval '14 days'
 )$$, 'P0002', null, 'deployment edit rejects a NULL clamp ID');
-select throws_ok($$select public.update_clamp_deployment(
-  'b0000000-0000-4000-8000-000000000001', null, 'Test vehicle', 'NULL input test fine', 25.00, current_date,
-  auth.uid(), repeat('a',64), 'cipher', now()+interval '14 days'
+select throws_ok($$select public.update_deployment_details(
+  'b0000000-0000-4000-8000-000000000001', null, 'AB 1234', 'Test vehicle', current_date, repeat('a',64), 'cipher', now()+interval '14 days'
+)$$, '22023', null, 'deployment edit rejects a NULL fine type');
+select throws_ok($$select public.update_deployment_details(
+  'b0000000-0000-4000-8000-000000000001', (select id from public.fine_types where code='OVERSTAY'), null, 'Test vehicle', current_date, repeat('a',64), 'cipher', now()+interval '14 days'
 )$$, '22023', null, 'deployment edit rejects a NULL required registration');
-select throws_ok($$select public.update_clamp_deployment(
-  'b0000000-0000-4000-8000-000000000001', 'AB 1234', null, 'NULL input test fine', 25.00, current_date,
-  auth.uid(), repeat('a',64), 'cipher', now()+interval '14 days'
+select throws_ok($$select public.update_deployment_details(
+  'b0000000-0000-4000-8000-000000000001', (select id from public.fine_types where code='OVERSTAY'), 'AB 1234', null, current_date, repeat('a',64), 'cipher', now()+interval '14 days'
 )$$, '22023', null, 'deployment edit rejects NULL required vehicle details');
-select throws_ok($$select public.update_clamp_deployment(
-  'b0000000-0000-4000-8000-000000000001', 'AB 1234', 'Test vehicle', null, 25.00, current_date,
-  auth.uid(), repeat('a',64), 'cipher', now()+interval '14 days'
-)$$, '22023', null, 'deployment edit rejects a NULL required fine description');
-select throws_ok($$select public.update_clamp_deployment(
-  'b0000000-0000-4000-8000-000000000001', 'AB 1234', 'Test vehicle', 'NULL input test fine', 25.00, null,
-  auth.uid(), repeat('a',64), 'cipher', now()+interval '14 days'
+select throws_ok($$select public.update_deployment_details(
+  'b0000000-0000-4000-8000-000000000001', (select id from public.fine_types where code='OVERSTAY'), 'AB 1234', 'Test vehicle', null, repeat('a',64), 'cipher', now()+interval '14 days'
 )$$, '22023', null, 'deployment edit rejects a NULL required deployment date');
-select throws_ok($$select public.update_clamp_deployment(
-  'b0000000-0000-4000-8000-000000000001', 'AB 1234', 'Test vehicle', 'NULL input test fine', 25.00, current_date,
-  null, repeat('a',64), 'cipher', now()+interval '14 days'
-)$$, '22023', null, 'deployment edit rejects a NULL required officer ID');
-select throws_ok($$select public.update_clamp_deployment(
-  'b0000000-0000-4000-8000-000000000001', 'AB 1235', 'Test vehicle', 'NULL session test fine', 25.00, current_date,
-  auth.uid(), null, 'cipher', now()+interval '14 days'
-)$$, '22023', null, 'deployment edit rejects a NULL replacement token hash');
-select throws_ok($$select public.update_clamp_deployment(
-  'b0000000-0000-4000-8000-000000000001', 'AB 1235', 'Test vehicle', 'NULL session test fine', 25.00, current_date,
-  auth.uid(), repeat('a',64), null, now()+interval '14 days'
-)$$, '22023', null, 'deployment edit rejects NULL replacement token ciphertext');
-select throws_ok($$select public.update_clamp_deployment(
-  'b0000000-0000-4000-8000-000000000001', 'AB 1235', 'Test vehicle', 'NULL session test fine', 25.00, current_date,
-  auth.uid(), repeat('a',64), 'cipher', null
-)$$, '22023', null, 'deployment edit rejects a NULL replacement session expiry');
 select throws_ok($$select public.reissue_driver_session('b0000000-0000-4000-8000-000000000001',null,'cipher',now()+interval '14 days')$$,
   '22023', null, 'session reissue rejects a NULL required token hash');
 select throws_ok($$select public.reissue_driver_session(null,repeat('a',64),'cipher',now()+interval '14 days')$$,
@@ -421,24 +373,36 @@ select is(public.clamp_driver_session_ciphertext(null), null,
   'staff QR lookup safely returns NULL for a NULL clamp ID');
 select lives_ok($$select public.confirm_physical_lock('b0000000-0000-4000-8000-000000000001')$$, 'OFFICER can execute audited LOCK RPC');
 select is((select status from public.clamps where id = 'b0000000-0000-4000-8000-000000000001'), 'LOCKED', 'OFFICER LOCK RPC changes AVAILABLE to LOCKED');
-select lives_ok($$select public.create_clamp_deployment(
-  'RPC-TST-01', null, 'ZX 9876', 'Test vehicle', 'RPC workflow test fine', 25.00, current_date,
-  auth.uid(), encode(sha256(convert_to(repeat('f', 43), 'UTF8')), 'hex'), 'test-ciphertext', now() + interval '14 days'
+select throws_ok($$select public.confirm_physical_lock('b0000000-0000-4000-8000-000000000001')$$, '23514', null, 'duplicate physical LOCK confirmation is rejected');
+select lives_ok($$select public.deploy_clamp(
+  'b0000000-0000-4000-8000-000000000005', (select id from public.fine_types where code='OVERSTAY'), 'ZX 9876', 'Test vehicle', current_date,
+  encode(sha256(convert_to(repeat('f', 43), 'UTF8')), 'hex'), 'test-ciphertext', now() + interval '14 days'
 )$$, 'OFFICER can create an atomic unpaid deployment through the staff RPC');
 select is((select status from public.clamps where clamp_code='RPC-TST-01'), 'AVAILABLE', 'new deployment remains AVAILABLE until physical LOCK is confirmed');
+select throws_ok($$select public.update_deployment_details(
+  'b0000000-0000-4000-8000-000000000005', (select id from public.fine_types where code='OVERSTAY'), 'ZX 9999', 'Test vehicle', current_date, null, 'cipher', now()+interval '14 days'
+)$$, '22023', null, 'deployment edit rejects a NULL replacement token hash');
+select throws_ok($$select public.update_deployment_details(
+  'b0000000-0000-4000-8000-000000000005', (select id from public.fine_types where code='OVERSTAY'), 'ZX 9999', 'Test vehicle', current_date, repeat('a',64), null, now()+interval '14 days'
+)$$, '22023', null, 'deployment edit rejects NULL replacement token ciphertext');
+select throws_ok($$select public.update_deployment_details(
+  'b0000000-0000-4000-8000-000000000005', (select id from public.fine_types where code='OVERSTAY'), 'ZX 9999', 'Test vehicle', current_date, repeat('a',64), 'cipher', null
+)$$, '22023', null, 'deployment edit rejects a NULL replacement session expiry');
 select lives_ok($$select public.confirm_physical_lock((select id from public.clamps where clamp_code='RPC-TST-01'))$$, 'OFFICER can record physical LOCK for the new deployment');
-select lives_ok($$select public.update_clamp_deployment(
-  (select id from public.clamps where clamp_code='RPC-TST-01'), 'ZX 9877', 'Edited test vehicle',
-  'Edited RPC workflow fine', 37.50, current_date, auth.uid(),
+select lives_ok($$select public.update_deployment_details(
+  (select id from public.clamps where clamp_code='RPC-TST-01'), (select id from public.fine_types where code='NO-COUPON'),
+  'ZX 9877', 'Edited test vehicle', current_date,
   encode(sha256(convert_to(repeat('g',43),'UTF8')),'hex'), 'new-test-ciphertext', now()+interval '14 days'
 )$$, 'OFFICER can edit an unpaid deployment');
 select is((select vehicle_registration from public.vehicle_records vr join public.clamps c on c.id=vr.clamp_id where c.clamp_code='RPC-TST-01'),
   'ZX 9877', 'deployment edit updates the registered plate');
 select is((select count(*)::integer from public.vehicle_records vr join public.payments p on p.vehicle_record_id=vr.id
-  join public.clamps c on c.id=vr.clamp_id where c.clamp_code='RPC-TST-01' and vr.fine_amount=p.amount and p.amount=37.50),
+  join public.clamps c on c.id=vr.clamp_id where c.clamp_code='RPC-TST-01' and vr.fine_amount=p.amount and p.amount=30.00),
   1, 'edited fine and payment amounts remain identical');
+reset role;
 select is((select p.session_token_hash from public.payments p join public.clamps c on c.id=p.clamp_id where c.clamp_code='RPC-TST-01'),
   encode(sha256(convert_to(repeat('g',43),'UTF8')),'hex'), 'changing the plate regenerates the QR session token hash');
+set local role authenticated;
 select is(public.driver_session_identity(repeat('f',43)), null, 'old QR session stops resolving after plate edit');
 select is(public.driver_session_status(repeat('f',43)), 'INVALID', 'revoked QR session reports INVALID');
 select set_config('clampease_test.expected_payment_id',
@@ -474,27 +438,30 @@ select throws_ok($$select public.settle_simulated_payment_dev_only(
 select is((select count(*)::integer from public.driver_session_context(repeat('g',43),'WRONG')), 0, 'driver context reveals no details for a mismatched registration');
 select is((select count(*)::integer from public.driver_session_context(repeat('g',43),'ZX 9877')), 1, 'driver context requires and accepts the matching registration');
 reset role;
-update public.payments set amount=36.50 where clamp_id=(select id from public.clamps where clamp_code='RPC-TST-01');
+update public.payments set amount=29.50 where clamp_id=(select id from public.clamps where clamp_code='RPC-TST-01');
 set local role anon;
 select throws_ok($$select public.settle_simulated_payment_dev_only(
   repeat('g',43), 'ZX 9877', 'paid', 'Test Driver', '+60123456789', 'driver@example.test', repeat('e',64), 'cipher'
 )$$, '23514', null, 'simulated settlement rejects payment amount differing from the recorded fine');
 reset role;
-update public.payments set amount=37.50 where clamp_id=(select id from public.clamps where clamp_code='RPC-TST-01');
+update public.payments set amount=30.00 where clamp_id=(select id from public.clamps where clamp_code='RPC-TST-01');
 set local role anon;
 select lives_ok($$select public.settle_simulated_payment_dev_only(
   repeat('g',43), 'ZX 9877', 'paid', 'Test Driver', '+60123456789', 'driver@example.test',
   encode(sha256(convert_to(repeat('e',43),'UTF8')),'hex'), 'test-receipt-ciphertext'
 )$$, 'driver token and matching registration can settle a simulated payment');
+-- anon cannot read clamps or payments (asserted above), so inspect state as the table owner.
+reset role;
 select is((select status from public.clamps where clamp_code='RPC-TST-01'), 'PAID_AWAITING_REMOVAL', 'successful simulated payment advances clamp to PAID_AWAITING_REMOVAL');
+set local role anon;
 select throws_ok($$select public.settle_simulated_payment_dev_only(
   repeat('g',43), 'ZX 9877', 'paid', 'Test Driver', '+60123456789', 'driver@example.test',
   encode(sha256(convert_to(repeat('d',43),'UTF8')),'hex'), 'duplicate-receipt-ciphertext'
 )$$, '23514', null, 'a paid deployment cannot be settled a second time');
+reset role;
 select is((select count(*)::integer from public.vehicle_records vr join public.payments p on p.vehicle_record_id=vr.id
   join public.clamps c on c.id=vr.clamp_id where c.clamp_code='RPC-TST-01' and vr.fine_amount=p.amount),
   1, 'settlement leaves the payment amount equal to the recorded fine');
-reset role;
 
 update public.payments set created_at=now()-interval '1 day',expires_at=now()-interval '1 minute',
   driver_verified_registration_hash=null,driver_verified_at=null
@@ -531,51 +498,25 @@ reset role;
 select set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-000000000001","role":"authenticated","app_metadata":{"role":"ADMIN"}}', true);
 set local role authenticated;
 select is((select count(*)::integer from public.system_settings), 1, 'ADMIN can read system settings');
-select is((with changed as (update public.system_settings set telegram_notifications_enabled = false returning id) select count(*)::integer from changed), 1, 'ADMIN can update system settings');
-select is((select count(*)::integer from public.profiles), 6, 'ADMIN can read all six staff profile fixtures');
+select throws_ok($$update public.system_settings set telegram_notifications_enabled = false$$, '42501', null, 'ADMIN updates system settings only through the audited Migration 013 RPC');
+select is((select count(*)::integer from public.profiles), 5, 'ADMIN can read the five provisioned staff profile fixtures');
 select throws_ok($$select public.confirm_physical_removal((select id from public.clamps where clamp_code='RPC-TST-01'))$$,
   '42501', null, 'ADMIN cannot confirm physical clamp removal');
 select throws_ok($$update public.system_settings set simulated_payments_enabled = false where id=1$$,
   '42501', null, 'ADMIN cannot change the development-only simulation switch through application SQL');
-select throws_ok($$select public.create_clamp_deployment(
-  'RPC-UNPROV', null, 'JK 4321', 'Test vehicle', 'Unprovisioned assignment test', 25.00, current_date,
-  'a0000000-0000-4000-8000-000000000003', repeat('a',64), 'cipher', now()+interval '14 days'
-)$$, '23503', null, 'ADMIN cannot assign a deployment to a profile whose role does not match app_metadata');
-select throws_ok($$select public.update_clamp_deployment(
-  'b0000000-0000-4000-8000-000000000001', 'AB 1234', 'Test vehicle', 'Unprovisioned assignment update test',
-  25.00, current_date, 'a0000000-0000-4000-8000-000000000003',
+select throws_ok($$select public.deploy_clamp(
+  'b0000000-0000-4000-8000-000000000003', (select id from public.fine_types where code='OVERSTAY'), 'JK 4321', 'Test vehicle', current_date,
   repeat('a',64), 'cipher', now()+interval '14 days'
-)$$, '23503', null, 'ADMIN cannot update a deployment to a profile whose role does not match app_metadata');
-select throws_ok($$select public.create_clamp_deployment(
-  'RPC-DELETED', null, 'JK 4321', 'Test vehicle', 'Deleted officer assignment', 25.00, current_date,
-  'a0000000-0000-4000-8000-000000000006', repeat('b',64), 'cipher', now()+interval '14 days'
-)$$, '23503', null, 'ADMIN cannot assign a deployment to a deleted auth user');
-select throws_ok($$select public.update_clamp_deployment(
-  'b0000000-0000-4000-8000-000000000001', 'AB 1234', 'Test vehicle', 'Deleted officer update',
-  25.00, current_date, 'a0000000-0000-4000-8000-000000000006', repeat('b',64), 'cipher', now()+interval '14 days'
-)$$, '23503', null, 'ADMIN cannot update a deployment to a deleted auth user');
-select throws_ok($$select public.create_clamp_deployment(
-  'RPC-BANNED', null, 'JK 4321', 'Test vehicle', 'Banned officer assignment', 25.00, current_date,
-  'a0000000-0000-4000-8000-000000000004', repeat('c',64), 'cipher', now()+interval '14 days'
-)$$, '23503', null, 'ADMIN cannot assign a deployment to a currently banned auth user');
-select throws_ok($$select public.update_clamp_deployment(
-  'b0000000-0000-4000-8000-000000000001', 'AB 1234', 'Test vehicle', 'Banned officer update',
-  25.00, current_date, 'a0000000-0000-4000-8000-000000000004', repeat('c',64), 'cipher', now()+interval '14 days'
-)$$, '23503', null, 'ADMIN cannot update a deployment to a currently banned auth user');
-select lives_ok($$select public.create_clamp_deployment(
-  'RPC-EXPBAN', null, 'LM 2468', 'Test vehicle', 'Expired ban officer assignment', 25.00, current_date,
-  'a0000000-0000-4000-8000-000000000005', repeat('d',64), 'cipher', now()+interval '14 days'
-)$$, 'ADMIN may assign a deployment to an officer whose ban has expired');
-select lives_ok($$select public.update_clamp_deployment(
-  (select id from public.clamps where clamp_code='RPC-EXPBAN'), 'LM 2468', 'Updated test vehicle',
-  'Expired ban officer update', 25.00, current_date, 'a0000000-0000-4000-8000-000000000005',
+)$$, '42501', null, 'ADMIN cannot create a deployment (OFFICER only)');
+select throws_ok($$select public.update_deployment_details(
+  'b0000000-0000-4000-8000-000000000001', (select id from public.fine_types where code='OVERSTAY'), 'AB 1234', 'Test vehicle', current_date,
   null, null, null
-)$$, 'ADMIN may update a deployment assigned to an officer whose ban has expired');
+)$$, '42501', null, 'ADMIN cannot edit a deployment (OFFICER only)');
 select is(public.admin_payment_receipt_ciphertext(null), null,
   'administrator receipt lookup safely returns NULL for a NULL payment ID');
 select is((select count(*)::integer from public.payment_payer_details('d0000000-0000-4000-8000-000000000002') where payer_email = 'payer@example.test'), 1, 'ADMIN can retrieve payer details through the audited RPC');
 select is((select count(*)::integer from public.activity_logs where action = 'PAYER_DETAILS_VIEWED' and user_id = auth.uid()), 1, 'ADMIN payer-details access is recorded in activity logs');
-select throws_ok($$select public.confirm_physical_lock('b0000000-0000-4000-8000-000000000001')$$, '23514', null, 'duplicate physical LOCK confirmation is rejected');
+select throws_ok($$select public.confirm_physical_lock('b0000000-0000-4000-8000-000000000003')$$, '42501', null, 'ADMIN cannot confirm physical LOCK (OFFICER only)');
 reset role;
 
 select * from finish();

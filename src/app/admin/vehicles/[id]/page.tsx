@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { requireOfficer } from "@/lib/auth";
 import { updateDeploymentAction } from "@/lib/actions/clamps";
-import { clampDetail, listOfficers, vehicleDetail } from "@/lib/queries";
+import { clampDetail, deploymentOptions, vehicleDetail } from "@/lib/queries";
 import { formatDate, formatRM } from "@/lib/format";
 import AdminNavigation from "../../AdminNavigation";
 import DeploymentForm from "../../clamps/DeploymentForm";
@@ -12,10 +12,11 @@ export default async function VehicleDetailsPage({ params }: { params: Promise<{
   const { id } = await params;
   const [officer, detail] = await Promise.all([requireOfficer(), vehicleDetail(id)]);
   if (!detail?.clamp) notFound();
-  const [clamp, officers] = await Promise.all([clampDetail(detail.clamp.id), listOfficers()]);
+  const [clamp, options] = await Promise.all([clampDetail(detail.clamp.id), deploymentOptions()]);
   if (!clamp) notFound();
   const isCurrent = clamp.currentVehicle?.id === detail.vehicle.id;
-  const canEdit = isCurrent && Boolean(clamp.currentPayment && clamp.currentPayment.status !== "PAID" && clamp.clamp.status !== "PAID_AWAITING_REMOVAL" && clamp.clamp.status !== "RELEASED");
+  const isOfficer = officer.role === "OFFICER";
+  const canEdit = isCurrent && Boolean(clamp.currentPayment && (clamp.currentPayment.status === "PENDING" || clamp.currentPayment.status === "FAILED") && clamp.clamp.status !== "PAID_AWAITING_REMOVAL" && clamp.clamp.status !== "RELEASED");
 
   return (
     <main className="admin-page">
@@ -36,7 +37,7 @@ export default async function VehicleDetailsPage({ params }: { params: Promise<{
             <div><dt>Responsible officer</dt><dd>{detail.officerName || "—"}</dd></div>
           </dl>
         </section>
-        {canEdit ? <section className="admin-section form-section deployment-edit-section"><div className="section-heading"><div><h2>Edit vehicle and fine details</h2></div></div><DeploymentForm action={updateDeploymentAction.bind(null, detail.clamp.id)} initial={{ vehicleRegistration: detail.vehicle.vehicleRegistration, vehicleDetails: detail.vehicle.vehicleDetails, fineDescription: detail.vehicle.fineDescription, fineAmount: detail.payment?.amount ?? detail.vehicle.fineAmount, deploymentDate: detail.vehicle.deploymentDate, officerId: detail.vehicle.officerId }} officers={officers} clampCode={detail.clamp.clampCode} editing /></section> : <p className="read-only-note">This historical or paid deployment is read-only.</p>}
+        {canEdit && isOfficer ? <section className="admin-section form-section deployment-edit-section"><div className="section-heading"><div><h2>Edit vehicle and fine details</h2></div></div><DeploymentForm action={updateDeploymentAction.bind(null, detail.clamp.id)} initial={{ fineTypeId: detail.vehicle.fineTypeId ?? null, vehicleRegistration: detail.vehicle.vehicleRegistration, vehicleDetails: detail.vehicle.vehicleDetails, deploymentDate: detail.vehicle.deploymentDate }} fineTypes={options.fineTypes} recordedFine={{ description: detail.vehicle.fineDescription, amount: detail.payment?.amount ?? detail.vehicle.fineAmount }} officerName={detail.officerName || "—"} clampCode={detail.clamp.clampCode} deviceId={detail.clamp.deviceId} editing /></section> : <p className="read-only-note">{canEdit ? "Administrators have read-only access to deployments. The responsible Officer edits unpaid deployments." : "This historical or paid deployment is read-only."}</p>}
       </div>
     </main>
   );

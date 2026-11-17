@@ -61,6 +61,13 @@ export function roleLabel(role: StaffRole) {
 export function actionLabel(action: string) {
   const labels: Record<string, string> = {
     CLAMP_REGISTERED: "Clamp registered",
+    CLAMP_DEPLOYED: "Clamp deployed",
+    CLAMP_ADDED: "Clamp added to inventory",
+    CLAMP_DEVICE_UPDATED: "Device ID changed",
+    FINE_TYPE_CREATED: "Fine type added",
+    FINE_TYPE_UPDATED: "Fine type edited",
+    FINE_TYPE_ACTIVATED: "Fine type reactivated",
+    FINE_TYPE_DEACTIVATED: "Fine type deactivated",
     DEPLOYMENT_UPDATED: "Deployment updated",
     CLAMP_LOCKED: "Lock recorded",
     DEVICE_LOCK: "Device lock",

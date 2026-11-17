@@ -75,8 +75,38 @@ export interface VehicleRecord {
   fineAmount: number;
   deploymentDate: string;
   officerId: string;
+  /** Fine type chosen at deployment (Migration 016); null for older deployments. */
+  fineTypeId?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** ADMIN-maintained offence catalogue. Deployments copy description and amount. */
+export interface FineType {
+  id: string;
+  code: string;
+  description: string;
+  amountRm: number;
+  active: boolean;
+  isSample: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** An AVAILABLE inventory clamp with no open deployment, offered to an OFFICER. */
+export interface DeployableClamp {
+  id: string;
+  clampCode: string;
+  deviceId: string | null;
+}
+
+export interface ClampInventoryRow {
+  id: string;
+  clampCode: string;
+  status: ClampStatus;
+  deviceId: string | null;
+  hasOpenDeployment: boolean;
+  createdAt: string;
 }
 
 export interface Payment {
@@ -145,6 +175,8 @@ export interface DatabaseShape {
   activityLogs: ActivityLog[];
   settings: SystemSettings;
   pendingStaff?: PendingStaffAccount[];
+  /** Absent in local stores created before fine types; filled with the samples on load. */
+  fineTypes?: FineType[];
 }
 
 export type PublicOfficer = Omit<Profile, "passwordHash">;

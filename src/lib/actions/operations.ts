@@ -13,6 +13,8 @@ import { callStaffRpc, isMissingSupabaseRpc, isSupabaseDatabaseError } from "@/l
 export async function confirmPhysicalLockAction(clampId: string, _previous: ActionState, formData: FormData): Promise<ActionState> {
   const officer = await requireOfficer();
   try {
+    // OFFICER only, matching `confirm_physical_lock` (Migration 016).
+    if (officer.role !== "OFFICER") throw new OpError("Only an Officer may confirm physical LOCK.");
     if (formData.get("physicalLockConfirmed") !== "yes") {
       throw new OpError("Confirm that the clamp is physically attached and locked before recording LOCK.");
     }
