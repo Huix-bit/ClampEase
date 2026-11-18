@@ -1046,6 +1046,11 @@ export function applyStripeEventLocal(db: DatabaseShape, input: StripeEventInput
       addLog(db, null, payment.clampId, "PAYMENT_FAILED", `Stripe payment for ${payment.paymentReference} failed. The clamp stays Locked; the driver can try again.`, now);
       return "FAILED";
     }
+    if (payment.paymentStatus === "PAID" && input.sessionPaymentStatus === "paid" && input.paymentIntent !== (payment.stripeReference ?? null)) {
+      addLog(db, null, payment.clampId, "PAYMENT_DUPLICATE",
+        `Duplicate Stripe payment ${input.paymentIntent ?? "unknown"} (${input.amountTotal ?? "?"} ${(input.currency || "?").toUpperCase()}, session ${input.checkoutSessionId ?? "?"}) for ${payment.paymentReference}, which was already paid by ${payment.stripeReference ?? "a simulated payment"}. Refund it in Stripe.`, now);
+      return "DUPLICATE_PAYMENT";
+    }
     if (payment.paymentStatus === "PAID") return "ALREADY_PAID";
     if (input.sessionPaymentStatus !== "paid") {
       payment.stripeCheckoutStatus = "PROCESSING";

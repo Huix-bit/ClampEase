@@ -67,7 +67,7 @@ export async function POST(request: NextRequest) {
       receiptTokenHash: hashToken(receiptToken),
       receiptTokenCiphertext: encryptToken(receiptToken),
     });
-    if (outcome === "MISMATCH" || outcome === "UNKNOWN_PAYMENT") console.warn(`[stripe] ${event.id} ${event.type}: ${outcome}`);
+    if (outcome === "MISMATCH" || outcome === "UNKNOWN_PAYMENT" || outcome === "DUPLICATE_PAYMENT") console.warn(`[stripe] ${event.id} ${event.type}: ${outcome}`);
     // 2xx for every applied outcome: retrying a mismatch would not change it (it is logged for review).
     return NextResponse.json({ received: true, outcome });
   } catch (error) {

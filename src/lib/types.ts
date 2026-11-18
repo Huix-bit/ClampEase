@@ -211,7 +211,7 @@ export interface Payment {
 export type CheckoutState = "PAID" | "FAILED" | "PROCESSING" | "PENDING" | "EXPIRED" | "INVALID";
 
 /** Outcome of applying one Stripe webhook event (apply_stripe_event). */
-export type StripeEventOutcome = "DUPLICATE" | "IGNORED" | "UNKNOWN_PAYMENT" | "STALE_SESSION" | "EXPIRED" | "FAILED" | "ALREADY_PAID" | "PROCESSING" | "MISMATCH" | "PAID";
+export type StripeEventOutcome = "DUPLICATE" | "IGNORED" | "UNKNOWN_PAYMENT" | "STALE_SESSION" | "DUPLICATE_PAYMENT" | "EXPIRED" | "FAILED" | "ALREADY_PAID" | "PROCESSING" | "MISMATCH" | "PAID";
 
 export interface StripeEventInput {
   eventId: string;

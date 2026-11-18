@@ -234,7 +234,17 @@ begin
       end if;
     else
       v_paid_event := p_session_payment_status = 'paid';
-      if v_payment.payment_status = 'PAID' then
+      if v_payment.payment_status = 'PAID' and v_paid_event
+         and p_payment_intent is distinct from v_payment.stripe_reference then
+        -- A second, separate payment for a fine that is already paid: the driver was
+        -- charged twice. Never ignore it; record it for an ADMIN to refund in Stripe.
+        insert into public.activity_logs (user_id, clamp_id, action, description)
+        values (null, v_payment.clamp_id, 'PAYMENT_DUPLICATE',
+          pg_catalog.format('Duplicate Stripe payment %s (%s %s, session %s) for %s, which was already paid by %s. Refund it in Stripe.',
+            coalesce(p_payment_intent, 'unknown'), coalesce(p_amount_total::text, '?'), pg_catalog.upper(coalesce(p_currency, '?')),
+            coalesce(p_checkout_session_id, '?'), v_payment.payment_reference, coalesce(v_payment.stripe_reference, 'a simulated payment')));
+        v_outcome := 'DUPLICATE_PAYMENT';
+      elsif v_payment.payment_status = 'PAID' then
         v_outcome := 'ALREADY_PAID';
       elsif not v_paid_event then
         -- Completed but not yet paid (delayed method): wait for async_payment_succeeded.

@@ -4,7 +4,7 @@ begin;
 create schema if not exists extensions;
 create extension if not exists pgtap with schema extensions;
 
-select plan(51);
+select plan(55);
 
 create function pg_temp.h(c text) returns text language sql immutable as $$ select encode(sha256(convert_to(repeat(c, 43), 'UTF8')), 'hex') $$;
 create function pg_temp.apply(secret text, event_id text, event_type text, session_id text, payment uuid, pay_status text, amount integer, currency text, intent text default 'pi_test_000001')
@@ -96,6 +96,7 @@ set local role anon;
 select is(pg_temp.apply(repeat('k', 48), 'evt_async_ok', 'checkout.session.async_payment_succeeded', 'cs_test_session0001', 'd9300000-0000-4000-8000-000000000001', 'paid', 5000, 'myr', 'pi_test_success01'), 'PAID', 'async_payment_succeeded with matching amount marks the payment paid');
 select is(pg_temp.apply(repeat('k', 48), 'evt_async_ok', 'checkout.session.async_payment_succeeded', 'cs_test_session0001', 'd9300000-0000-4000-8000-000000000001', 'paid', 5000, 'myr', 'pi_test_success01'), 'DUPLICATE', 'the same Stripe event id again is a no-op');
 select is(pg_temp.apply(repeat('k', 48), 'evt_late_complete', 'checkout.session.completed', 'cs_test_session0001', 'd9300000-0000-4000-8000-000000000001', 'paid', 5000, 'myr', 'pi_test_success01'), 'ALREADY_PAID', 'a different event for an already-paid payment changes nothing');
+select is(pg_temp.apply(repeat('k', 48), 'evt_second_payment', 'checkout.session.completed', 'cs_test_session0099', 'd9300000-0000-4000-8000-000000000001', 'paid', 5000, 'myr', 'pi_test_second01'), 'DUPLICATE_PAYMENT', 'a second, separate paid session for an already-paid fine is DUPLICATE_PAYMENT');
 select is(public.driver_checkout_state(repeat('s', 43)), 'PAID', 'driver polling shows PAID');
 select is((select stripe_reference from public.get_driver_receipt(repeat('b', 43))), null, 'the receipt token in this fixture is a hash, so an unrelated token reveals nothing');
 reset role;
@@ -107,6 +108,9 @@ select ok((select receipt_number like 'CE-%' and paid_at is not null from public
 select is((select status from public.clamps where id = 'd9100000-0000-4000-8000-000000000001'), 'PAID_AWAITING_REMOVAL', 'the clamp moves to PAID_AWAITING_REMOVAL');
 select is((select count(*)::int from public.activity_logs where action = 'PAYMENT_PAID' and description like '%pi_test_success01%'), 1, 'the payment is audited once');
 select is((select count(*)::int from clampease_private.stripe_events where outcome = 'PAID'), 1, 'the event log records the outcome');
+select is((select count(*)::int from public.activity_logs where action = 'PAYMENT_DUPLICATE' and description like '%pi_test_second01%' and description like '%pi_test_success01%'), 1, 'the duplicate is audited with both Stripe references for refund');
+select is((select stripe_reference from public.payments where id = 'd9300000-0000-4000-8000-000000000001'), 'pi_test_success01', 'the original payment reference is unchanged');
+select is((select count(*)::int from clampease_private.stripe_events where outcome = 'DUPLICATE_PAYMENT'), 1, 'the duplicate outcome is kept in the event log');
 
 -- Failure and expiry on the second payment (retry loop).
 update public.payments set stripe_checkout_session_id = 'cs_test_session0002', stripe_checkout_url = 'https://checkout.stripe.com/c/pay/2',

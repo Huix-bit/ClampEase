@@ -319,6 +319,15 @@ export async function paymentDirectory(params: { q?: string; status?: string; pa
   });
 }
 
+/** ADMIN: Stripe payments that were NOT applied and may need a refund (duplicates, mismatches). */
+export async function refundReviewLogs() {
+  return read((db) => db.activityLogs
+    .filter((entry) => entry.action === "PAYMENT_DUPLICATE" || entry.action === "PAYMENT_MISMATCH")
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 50)
+    .map((entry) => activityRow(db, entry)));
+}
+
 /** Stage 11: paid fines whose clamp still needs an officer to remove it. */
 export async function awaitingRemovalPayments() {
   return read((db) => db.payments

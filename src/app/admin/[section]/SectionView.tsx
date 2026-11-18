@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AlertTriangle, Check, Search } from "lucide-react";
 import { requireOfficer } from "@/lib/auth";
 import { logoutAction } from "@/lib/actions/auth";
-import { activityDirectory, alertDirectory, assistanceDirectory, awaitingRemovalPayments, clampDirectory, deviceDirectory, fineTypeDirectory, inventoryDirectory, paymentDirectory, releaseDirectory, settingsSnapshot, staffDirectory, vehicleDirectory } from "@/lib/queries";
+import { activityDirectory, alertDirectory, assistanceDirectory, awaitingRemovalPayments, refundReviewLogs, clampDirectory, deviceDirectory, fineTypeDirectory, inventoryDirectory, paymentDirectory, releaseDirectory, settingsSnapshot, staffDirectory, vehicleDirectory } from "@/lib/queries";
 import { approveStaffAction, revokeStaffAction } from "@/lib/actions/staff";
 import { formatDate, formatDateTime, formatRM } from "@/lib/format";
 import { alertTypeLabel } from "@/lib/labels";
@@ -81,8 +81,13 @@ export async function AdminSectionView({ section, query }: { section: string; qu
     const vehicleTable = vehicles.rows.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Registration</th><th>Vehicle</th><th>Clamp</th><th>Fine description</th><th>Amount</th><th>Deployment</th><th>Status</th></tr></thead><tbody>{vehicles.rows.map((row) => <tr key={row.id}><td><Link className="record-link" href={`/admin/vehicles/${row.id}`}>{row.vehicleRegistration}</Link></td><td>{row.vehicleDetails || "—"}</td><td>{row.clampCode}</td><td>{row.fineDescription}</td><td>{formatRM(row.fineAmount)}</td><td>{formatDate(row.deploymentDate)}</td><td>{row.paymentStatus || row.clampStatus}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Registration", "Vehicle", "Clamp", "Fine description", "Amount", "Deployment", "Status"]} />;
     content = <>{clampTable}<h2 id="vehicles" className="subsection-heading">Vehicle records</h2>{vehicleTable}</>;
   } else if (section === "payments") {
-    const [result, awaiting] = await Promise.all([paymentDirectory({ q, status: query.status, page: query.page }), awaitingRemovalPayments()]);
+    const [result, awaiting, refunds] = await Promise.all([paymentDirectory({ q, status: query.status, page: query.page }), awaitingRemovalPayments(), officer.role === "ADMIN" ? refundReviewLogs() : Promise.resolve([])]);
     const review = <>
+      {officer.role === "ADMIN" && refunds.length > 0 && <>
+        <h2 className="subsection-heading">Needs refund review</h2>
+        <p className="section-note">Stripe charged a driver but the payment was not applied (duplicate payment or amount/currency mismatch). Refund it in the Stripe dashboard using the reference below.</p>
+        <div className="table-scroll"><table className="data-table" aria-label="Needs refund review"><thead><tr><th>Time</th><th>Type</th><th>Clamp</th><th>Details</th></tr></thead><tbody>{refunds.map((row) => <tr key={row.id}><td>{formatDateTime(row.createdAt)}</td><td>{row.action === "PAYMENT_DUPLICATE" ? "Duplicate payment" : "Mismatch"}</td><td>{row.clampCode || "—"}</td><td>{row.description}</td></tr>)}</tbody></table></div>
+      </>}
       <h2 className="subsection-heading">Paid – awaiting removal</h2>
       <p className="section-note">Verified by Stripe (or the local demo simulation). Payment never unlocks the clamp: remove it on site, then record the removal here.</p>
       {awaiting.length ? <div className="table-scroll"><table className="data-table" aria-label="Paid awaiting removal"><thead><tr><th>Clamp</th><th>Registration</th><th>Amount</th><th>Stripe reference</th><th>Paid</th><th>Action</th></tr></thead><tbody>{awaiting.map((row) => <tr key={row.id}><td><Link className="record-link" href={`/admin/clamps/${row.clampId}`}>{row.clampCode}</Link></td><td>{row.vehicleRegistration}</td><td>{formatRM(row.amount)}</td><td>{row.stripeReference || (row.simulated ? "Simulated (demo)" : "—")}</td><td>{formatDateTime(row.paidAt)}</td><td>{officer.role === "OFFICER" ? <form action={confirmPhysicalRemovalAction.bind(null, row.clampId)} className="removal-form"><label><input type="checkbox" name="physicallyRemoved" value="yes" required /> Physically removed</label><button className="small-action" type="submit">Record removal</button></form> : <span>Officer confirmation required</span>}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Clamp", "Registration", "Amount", "Stripe reference", "Paid", "Action"]} message="No paid clamps are waiting for removal." />}
