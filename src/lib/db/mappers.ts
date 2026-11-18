@@ -152,6 +152,7 @@ export function paymentFromRow(row: Row): Payment {
     expiresAt: String(row.expires_at),
     paidAt: text(row.paid_at),
     createdAt: String(row.created_at),
+    stripeReference: text(row.stripe_reference),
   };
 }
 

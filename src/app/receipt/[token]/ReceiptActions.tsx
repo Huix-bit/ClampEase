@@ -31,6 +31,7 @@ export default function ReceiptActions({ receipt }: { receipt: ReceiptView }) {
       ["Payment date", new Date(receipt.paidAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })],
       ["Status", receipt.paymentStatus],
       ["Payment type", receipt.simulated ? "SIMULATED" : receipt.paymentMethodLabel],
+      ...(receipt.stripeReference ? [["Stripe reference", receipt.stripeReference] as [string, string]] : []),
     ];
 
     for (const [label, value] of fields) {

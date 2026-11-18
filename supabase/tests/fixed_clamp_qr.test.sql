@@ -43,6 +43,8 @@ insert into auth.users (id, aud, role, email, encrypted_password, email_confirme
   ('e7000000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'qr-admin@example.test', '', now(), '{"provider":"email","role":"ADMIN"}', '{"full_name":"QR Admin"}', now(), now()),
   ('e7000000-0000-4000-8000-000000000002', 'authenticated', 'authenticated', 'qr-officer@example.test', '', now(), '{"provider":"email","role":"OFFICER"}', '{"full_name":"QR Officer"}', now(), now());
 update public.system_settings set simulated_payments_enabled = true where id = 1;
+-- Migration 019: simulated settlement also needs the private development flag.
+update clampease_private.environment_flags set allow_simulated_payments = true where id = 1;
 create temporary table ids (name text primary key, id uuid);
 grant select, insert on ids to public;
 

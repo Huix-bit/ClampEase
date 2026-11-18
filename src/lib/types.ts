@@ -199,6 +199,32 @@ export interface Payment {
   expiresAt: string;
   paidAt: string | null;
   createdAt: string;
+  /** Stripe Checkout (Migration 019). Session fields exist in local demo mode only. */
+  stripeCheckoutSessionId?: string | null;
+  stripeCheckoutUrl?: string | null;
+  stripeCheckoutExpiresAt?: string | null;
+  stripeCheckoutStatus?: "OPEN" | "PROCESSING" | null;
+  stripeReference?: string | null;
+}
+
+/** What the driver return page polls (driver_checkout_state). */
+export type CheckoutState = "PAID" | "FAILED" | "PROCESSING" | "PENDING" | "EXPIRED" | "INVALID";
+
+/** Outcome of applying one Stripe webhook event (apply_stripe_event). */
+export type StripeEventOutcome = "DUPLICATE" | "IGNORED" | "UNKNOWN_PAYMENT" | "STALE_SESSION" | "EXPIRED" | "FAILED" | "ALREADY_PAID" | "PROCESSING" | "MISMATCH" | "PAID";
+
+export interface StripeEventInput {
+  eventId: string;
+  eventType: string;
+  checkoutSessionId: string | null;
+  paymentId: string | null;
+  sessionPaymentStatus: string | null;
+  amountTotal: number | null;
+  currency: string | null;
+  paymentIntent: string | null;
+  paymentMethod: "CARD" | "FPX" | null;
+  receiptTokenHash: string;
+  receiptTokenCiphertext: string;
 }
 
 export interface TamperAlert {
@@ -244,6 +270,8 @@ export interface DatabaseShape {
   deviceCredentials?: Record<string, LocalDeviceCredential>;
   /** Local demo mode: "<clampId>:<nonce>" -> received at. */
   deviceNonces?: Record<string, string>;
+  /** Local demo mode: processed Stripe event ids -> outcome. */
+  stripeEvents?: Record<string, string>;
 }
 
 export type PublicOfficer = Omit<Profile, "passwordHash">;
@@ -289,6 +317,7 @@ export interface PaymentRow {
   paidAt: string | null;
   simulated: boolean;
   createdAt: string;
+  stripeReference: string | null;
 }
 
 export interface AlertRow {
@@ -323,6 +352,7 @@ export interface ReceiptView {
   paymentStatus: "PAID";
   simulated: boolean;
   payerName: string | null;
+  stripeReference: string | null;
 }
 
 export interface PageResult<T> {

@@ -247,6 +247,8 @@ select is((select count(*)::integer from (values ('anon'),('authenticated')) as 
   where has_column_privilege(role_name,'public.system_settings','simulated_payments_enabled','UPDATE')),
   0, 'normal application roles have no UPDATE privilege on the simulation switch');
 update public.system_settings set simulated_payments_enabled=true where id=1;
+-- Migration 019: simulated settlement also needs the private development flag.
+update clampease_private.environment_flags set allow_simulated_payments=true where id=1;
 set local role anon;
 select throws_ok($$select * from public.clamps$$, '42501', null, 'anon cannot query clamp rows directly');
 select throws_ok($$select payment_reference from public.payments$$, '42501', null, 'anon cannot query payment rows directly');

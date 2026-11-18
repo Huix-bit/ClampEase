@@ -16,6 +16,7 @@ import type {
   DatabaseShape,
   PageResult,
   Payment,
+  PaymentMethod,
   PaymentRow,
   PaymentStatus,
   Profile,
@@ -77,6 +78,7 @@ function paymentRow(db: DatabaseShape, payment: Payment): PaymentRow | null {
     paidAt: payment.paidAt,
     simulated: payment.simulated,
     createdAt: payment.createdAt,
+    stripeReference: payment.stripeReference ?? null,
   };
 }
 
@@ -317,6 +319,15 @@ export async function paymentDirectory(params: { q?: string; status?: string; pa
   });
 }
 
+/** Stage 11: paid fines whose clamp still needs an officer to remove it. */
+export async function awaitingRemovalPayments() {
+  return read((db) => db.payments
+    .filter((payment) => payment.paymentStatus === "PAID" && db.clamps.find((clamp) => clamp.id === payment.clampId)?.status === "PAID_AWAITING_REMOVAL")
+    .map((payment) => paymentRow(db, payment))
+    .filter((row): row is PaymentRow => Boolean(row))
+    .sort((a, b) => (a.paidAt || "").localeCompare(b.paidAt || "")));
+}
+
 export async function paymentDetail(id: string) {
   const detail = await read((db) => {
     const payment = db.payments.find((item) => item.id === id);
@@ -515,8 +526,8 @@ export async function receiptByToken(receiptToken: string): Promise<ReceiptView 
     return {
       receiptNumber: String(row.receipt_number), paymentReference: String(row.payment_reference), clampCode: String(row.clamp_code),
       vehicleRegistration: String(row.vehicle_registration), fineDescription: String(row.fine_description), fineAmount: Number(row.fine_amount),
-      paymentMethodLabel: paymentMethodLabel("SIMULATED", Boolean(row.simulated)), paidAt: String(row.paid_at),
-      paymentStatus: "PAID", simulated: Boolean(row.simulated), payerName: null,
+      paymentMethodLabel: paymentMethodLabel((row.payment_method as PaymentMethod | null) ?? null, Boolean(row.simulated), row.stripe_reference ? String(row.stripe_reference) : null), paidAt: String(row.paid_at),
+      paymentStatus: "PAID", simulated: Boolean(row.simulated), payerName: null, stripeReference: row.stripe_reference ? String(row.stripe_reference) : null,
     };
   }
   return read((db) => {
@@ -532,7 +543,8 @@ export async function receiptByToken(receiptToken: string): Promise<ReceiptView 
       vehicleRegistration: vehicle.vehicleRegistration,
       fineDescription: vehicle.fineDescription,
       fineAmount: payment.amount,
-      paymentMethodLabel: paymentMethodLabel(payment.paymentMethod, payment.simulated),
+      paymentMethodLabel: paymentMethodLabel(payment.paymentMethod, payment.simulated, payment.stripeReference ?? null),
+      stripeReference: payment.stripeReference ?? null,
       paidAt: payment.paidAt,
       paymentStatus: "PAID",
       simulated: payment.simulated,

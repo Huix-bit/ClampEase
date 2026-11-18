@@ -48,8 +48,11 @@ export function alertTypeLabel(type: AlertType) {
   }
 }
 
-export function paymentMethodLabel(method: PaymentMethod | null, simulated: boolean) {
+export function paymentMethodLabel(method: PaymentMethod | null, simulated: boolean, stripeReference: string | null = null) {
   if (method === "SIMULATED" || simulated) return "Simulated payment (prototype)";
+  if (stripeReference && method === "FPX") return "FPX / Online Banking (Stripe)";
+  if (stripeReference && method === "CARD") return "Credit or debit card (Stripe)";
+  if (stripeReference) return "Online payment (Stripe)";
   if (method === "FPX") return "FPX / Online Banking";
   if (method === "DUITNOW_QR") return "DuitNow QR";
   if (method === "CARD") return "Credit or debit card";

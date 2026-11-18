@@ -112,6 +112,7 @@ export async function confirmPhysicalRemovalAction(clampId: string, formData: Fo
     if (dataMode() === "supabase") await callStaffRpc("confirm_physical_removal", { p_clamp_id: clampId }, "write");
     else await commit((db) => confirmRemoval(db, clampId, officer.id));
     revalidatePath("/admin/clamps/release");
+    revalidatePath("/admin/payments");
     revalidatePath("/admin/dashboard");
   } catch (error) {
     if (isMissingSupabaseRpc(error)) throw new Error(error.userMessage);

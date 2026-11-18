@@ -1,8 +1,7 @@
 import "server-only";
-import { createClient } from "@supabase/supabase-js";
 import { commit, dataMode } from "@/lib/db/engine";
 import { ingestDeviceEvent } from "@/lib/db/logic";
-import { getSupabasePublicConfig } from "@/lib/supabase/config";
+import { anonSupabaseClient } from "@/lib/supabase/anon";
 import type { DeviceIngestResult, DeviceIngestStatus, DeviceNotification } from "@/lib/types";
 
 type RpcResult = {
@@ -46,10 +45,7 @@ function fromRpc(raw: RpcResult | null): DeviceIngestResult {
  */
 export async function ingestSignedDeviceEvent(rawBody: string, signature: string): Promise<DeviceIngestResult> {
   if (dataMode() !== "supabase") return commit((db) => ingestDeviceEvent(db, rawBody, signature));
-  const config = getSupabasePublicConfig();
-  if (!config) throw new Error("Supabase is not configured.");
-  const client = createClient(config.url, config.publishableKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const { data, error } = await client.rpc("ingest_device_event", { p_body: rawBody, p_signature: signature });
+  const { data, error } = await anonSupabaseClient().rpc("ingest_device_event", { p_body: rawBody, p_signature: signature });
   if (error) throw new Error(`ingest_device_event failed (${error.code || "unknown"})`);
   return fromRpc(data as RpcResult);
 }

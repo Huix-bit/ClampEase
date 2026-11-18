@@ -5,7 +5,7 @@ import { money } from "@/lib/format";
 import { alertTypeLabel } from "@/lib/labels";
 import { cleanText, displayRegistration, isEmail, isPhone, normalisePhone, normaliseRegistration } from "@/lib/registration";
 import { DEVICE_EVENTS } from "@/lib/types";
-import type { Clamp, ClampInventoryRow, DatabaseShape, DeviceIngestResult, DeviceNotification, DeployableClamp, DriverOutcome, FineType, Payment, Profile, StaffAccountRow, StaffDirectory, StaffRole, VehicleRecord } from "@/lib/types";
+import type { CheckoutState, Clamp, ClampInventoryRow, DatabaseShape, DeviceIngestResult, DeviceNotification, StripeEventInput, StripeEventOutcome, DeployableClamp, DriverOutcome, FineType, Payment, Profile, StaffAccountRow, StaffDirectory, StaffRole, VehicleRecord } from "@/lib/types";
 
 const SESSION_DAYS = 14;
 const MAX_LOCKOUT_LEVEL = 8;
@@ -949,4 +949,131 @@ export function publicProfile(profile: Profile) {
   const copy = { ...profile };
   delete copy.passwordHash;
   return copy;
+}
+
+// ---------------------------------------------------------------------------
+// Stripe Checkout, local demo mode (mirrors Migration 019).
+// ---------------------------------------------------------------------------
+
+/** The payment a driver session may pay online: unpaid, unexpired, current deployment of a LOCKED clamp. */
+function payablePaymentForSession(db: DatabaseShape, sessionToken: string, now: Date) {
+  const payment = paymentBySessionToken(db, sessionToken);
+  if (!payment || (payment.paymentStatus !== "PENDING" && payment.paymentStatus !== "FAILED")) return null;
+  if (Date.parse(payment.expiresAt) <= now.getTime()) return null;
+  const clamp = db.clamps.find((item) => item.id === payment.clampId);
+  if (!clamp || clamp.status !== "LOCKED" || currentDeployment(db, clamp.id).vehicle?.id !== payment.vehicleRecordId) return null;
+  const vehicle = db.vehicleRecords.find((item) => item.id === payment.vehicleRecordId);
+  if (!vehicle) return null;
+  return { payment, clamp, vehicle };
+}
+
+export interface CheckoutContext {
+  paymentId: string;
+  paymentReference: string;
+  amountMinor: number;
+  currency: "myr";
+  clampCode: string;
+  vehicleRegistration: string;
+  fineDescription: string;
+  openSession: { id: string; url: string; expiresAt: string } | null;
+  checkoutStatus: "OPEN" | "PROCESSING" | null;
+}
+
+export function checkoutContextLocal(db: DatabaseShape, sessionToken: string, now = new Date()): CheckoutContext | null {
+  const found = payablePaymentForSession(db, sessionToken, now);
+  if (!found) return null;
+  const { payment, clamp, vehicle } = found;
+  const open = Boolean(payment.stripeCheckoutSessionId && payment.stripeCheckoutUrl && payment.stripeCheckoutExpiresAt
+    && Date.parse(payment.stripeCheckoutExpiresAt) > now.getTime() + 2 * 60 * 1000);
+  return {
+    paymentId: payment.id, paymentReference: payment.paymentReference, amountMinor: Math.round(payment.amount * 100), currency: "myr",
+    clampCode: clamp.clampCode, vehicleRegistration: vehicle.vehicleRegistration, fineDescription: vehicle.fineDescription,
+    openSession: open ? { id: payment.stripeCheckoutSessionId!, url: payment.stripeCheckoutUrl!, expiresAt: payment.stripeCheckoutExpiresAt! } : null,
+    checkoutStatus: payment.stripeCheckoutStatus ?? null,
+  };
+}
+
+export function recordCheckoutLocal(db: DatabaseShape, sessionToken: string, session: { id: string; url: string; expiresAt: string }, now = new Date()) {
+  if (!/^cs_[A-Za-z0-9_]{8,200}$/.test(session.id) || !/^https?:\/\//.test(session.url) || Date.parse(session.expiresAt) <= now.getTime()) {
+    throw new OpError("Checkout session details are invalid");
+  }
+  const found = payablePaymentForSession(db, sessionToken, now);
+  if (!found) throw new OpError("Payment session cannot be settled");
+  found.payment.stripeCheckoutSessionId = session.id;
+  found.payment.stripeCheckoutUrl = session.url;
+  found.payment.stripeCheckoutExpiresAt = session.expiresAt;
+  found.payment.stripeCheckoutStatus = "OPEN";
+  addLog(db, null, found.clamp.id, "CHECKOUT_STARTED", `Driver opened Stripe Checkout for ${found.payment.paymentReference}.`, now);
+}
+
+export function checkoutStateLocal(db: DatabaseShape, sessionToken: string, now = new Date()): CheckoutState {
+  const payment = paymentBySessionToken(db, sessionToken);
+  if (!payment) return "INVALID";
+  if (payment.paymentStatus === "PAID") return "PAID";
+  if (payment.paymentStatus === "FAILED" && !payment.stripeCheckoutSessionId) return "FAILED";
+  if (payment.stripeCheckoutStatus === "PROCESSING") return "PROCESSING";
+  if (payment.paymentStatus === "EXPIRED" || Date.parse(payment.expiresAt) <= now.getTime()) return "EXPIRED";
+  return "PENDING";
+}
+
+const STRIPE_EVENT_TYPES = ["checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed", "checkout.session.expired"];
+
+/** Local-mode counterpart of `apply_stripe_event`: idempotent; PAID only when paid and amount + MYR match. */
+export function applyStripeEventLocal(db: DatabaseShape, input: StripeEventInput, now = new Date()): StripeEventOutcome {
+  const events = (db.stripeEvents ??= {});
+  if (events[input.eventId]) return "DUPLICATE";
+  const outcome = ((): StripeEventOutcome => {
+    if (!STRIPE_EVENT_TYPES.includes(input.eventType)) return "IGNORED";
+    const payment = db.payments.find((item) => item.id === input.paymentId);
+    if (!payment) return "UNKNOWN_PAYMENT";
+    const clamp = db.clamps.find((item) => item.id === payment.clampId);
+    const clearSession = () => {
+      payment.stripeCheckoutSessionId = null;
+      payment.stripeCheckoutUrl = null;
+      payment.stripeCheckoutExpiresAt = null;
+      payment.stripeCheckoutStatus = null;
+    };
+    const ended = input.eventType === "checkout.session.expired" || input.eventType === "checkout.session.async_payment_failed";
+    if (ended && payment.stripeCheckoutSessionId !== input.checkoutSessionId) return "STALE_SESSION";
+    if (input.eventType === "checkout.session.expired") {
+      if (payment.paymentStatus !== "PAID") clearSession();
+      return "EXPIRED";
+    }
+    if (input.eventType === "checkout.session.async_payment_failed") {
+      if (payment.paymentStatus === "PAID") return "ALREADY_PAID";
+      if (payment.paymentStatus === "PENDING") payment.paymentStatus = "FAILED";
+      clearSession();
+      addLog(db, null, payment.clampId, "PAYMENT_FAILED", `Stripe payment for ${payment.paymentReference} failed. The clamp stays Locked; the driver can try again.`, now);
+      return "FAILED";
+    }
+    if (payment.paymentStatus === "PAID") return "ALREADY_PAID";
+    if (input.sessionPaymentStatus !== "paid") {
+      payment.stripeCheckoutStatus = "PROCESSING";
+      return "PROCESSING";
+    }
+    if (input.amountTotal !== Math.round(payment.amount * 100) || (input.currency || "").toLowerCase() !== "myr"
+      || !/^pi_[A-Za-z0-9_]{6,200}$/.test(input.paymentIntent || "") || !/^[0-9a-f]{64}$/.test(input.receiptTokenHash) || !input.receiptTokenCiphertext
+      || (payment.paymentStatus !== "PENDING" && payment.paymentStatus !== "FAILED")) {
+      addLog(db, null, payment.clampId, "PAYMENT_MISMATCH",
+        `Stripe reported ${input.amountTotal ?? "?"} ${(input.currency || "?").toUpperCase()} for ${payment.paymentReference} (${payment.paymentStatus}), which does not match the recorded RM ${payment.amount.toFixed(2)}. Not marked paid; review and refund in Stripe.`, now);
+      return "MISMATCH";
+    }
+    payment.paymentStatus = "PAID";
+    payment.paidAt = now.toISOString();
+    payment.simulated = false;
+    payment.paymentMethod = input.paymentMethod;
+    payment.stripeReference = input.paymentIntent;
+    payment.stripeCheckoutStatus = null;
+    payment.receiptNumber = nextCode(db.payments.map((item) => item.receiptNumber || ""), `CE-${klYear(now)}-`);
+    payment.receiptTokenHash = input.receiptTokenHash;
+    payment.receiptTokenCiphertext = input.receiptTokenCiphertext;
+    if (clamp?.status === "LOCKED") {
+      clamp.status = "PAID_AWAITING_REMOVAL";
+      clamp.updatedAt = now.toISOString();
+    }
+    addLog(db, null, payment.clampId, "PAYMENT_PAID", `Stripe payment ${input.paymentIntent} (RM ${payment.amount.toFixed(2)}) verified for ${payment.paymentReference}. Status is Paid — awaiting removal. No unlock command was sent.`, now);
+    return "PAID";
+  })();
+  events[input.eventId] = outcome;
+  return outcome;
 }

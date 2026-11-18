@@ -8,9 +8,10 @@ import { completeSimulatedPayment, failSimulatedPayment, openDriverSession, save
 import { openVerifiedDriver } from "@/lib/driver";
 import { driverClientId, setDriverSession } from "@/lib/auth";
 import { tooManyAttempts } from "@/lib/rate-limit";
-import { encryptToken, hashToken, newToken } from "@/lib/crypto";
+import { hashToken, newToken } from "@/lib/crypto";
+import { appUrl } from "@/lib/format";
+import { checkoutContext, onlinePaymentsConfigured, recordCheckout, simulatedPaymentsAvailable, stripeClient } from "@/lib/payments";
 import { callStaffRpc, isMissingSupabaseRpc, isSupabaseDatabaseError } from "@/lib/supabase/rpc";
-import { normalisePhone } from "@/lib/registration";
 import type { ActionState, DriverOutcome } from "@/lib/types";
 
 const DRIVER_SESSION_PATH = "/pay/session";
@@ -79,8 +80,57 @@ export async function openDriverSessionAction(clampToken: string | null, _previo
   }
 }
 
+/**
+ * Stripe Checkout for the driver's plate-matched session. The amount always comes
+ * from the payments row in the database; the form posts nothing else. An open
+ * Checkout Session for the same payment is reused instead of creating another.
+ */
+export async function startCheckoutAction(_previous: ActionState, formData: FormData): Promise<ActionState> {
+  // Per page-render attempt id: a double-click reuses one Stripe session, a retry gets a new one.
+  const attempt = String(formData.get("attempt") || "");
+  try {
+    if (!/^[a-f0-9]{16}$/.test(attempt)) return { error: "Please reload the page and try again." };
+    const verified = await openVerifiedDriver();
+    if (verified.kind !== "verified") return { error: "Your session has ended. Scan the clamp QR and enter your registration again." };
+    const stripe = stripeClient();
+    if (!stripe || !onlinePaymentsConfigured()) return { error: "Online payment is not available right now. Please contact the officer on site." };
+    const context = await checkoutContext(verified.sessionToken);
+    if (!context) return { error: "This fine cannot be paid online right now. Please contact the officer on site." };
+    if (context.openSession) redirect(context.openSession.url);
+
+    const session = await stripe.checkout.sessions.create({
+      mode: "payment",
+      currency: "myr",
+      payment_method_types: ["card", "fpx"],
+      line_items: [{
+        quantity: 1,
+        price_data: {
+          currency: "myr",
+          unit_amount: context.amountMinor,
+          product_data: { name: `ClampEase fine ${context.paymentReference}`, description: `${context.clampCode} · ${context.vehicleRegistration} · ${context.fineDescription}`.slice(0, 500) },
+        },
+      }],
+      client_reference_id: context.paymentId,
+      metadata: { payment_id: context.paymentId, payment_reference: context.paymentReference, clamp_code: context.clampCode },
+      payment_intent_data: { metadata: { payment_id: context.paymentId, payment_reference: context.paymentReference } },
+      success_url: `${appUrl()}/pay/session/return?checkout={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${appUrl()}/pay/session?checkout=cancelled`,
+      expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
+    }, { idempotencyKey: `checkout:${context.paymentId}:${attempt}` });
+    if (!session.url || !session.id) throw new Error("Stripe returned no checkout URL");
+    await recordCheckout(verified.sessionToken, { id: session.id, url: session.url, expiresAt: new Date((session.expires_at || 0) * 1000).toISOString() });
+    redirect(session.url);
+  } catch (error) {
+    rethrowIfRedirect(error);
+    console.error("[checkout]", error instanceof Error ? error.message : error);
+    return { error: "Online payment could not be started. Please try again in a moment." };
+  }
+}
+
+/** Local demo only (see simulatedPaymentsAvailable). */
 export async function simulatedPaymentAction(_previous: ActionState, formData: FormData): Promise<ActionState> {
   try {
+    if (!simulatedPaymentsAvailable()) return { error: "Simulated payments are not available on this server." };
     const verified = await openVerifiedDriver();
     if (verified.kind !== "verified") return { error: "Your session has ended. Scan the clamp QR and enter your registration again." };
     const { sessionToken } = verified;
@@ -88,19 +138,7 @@ export async function simulatedPaymentAction(_previous: ActionState, formData: F
     const outcome = String(formData.get("outcome") || "");
     if (outcome !== "paid" && outcome !== "failed") return { error: "Choose a payment simulation result." };
 
-    if (dataMode() === "supabase") {
-      const receiptToken = newToken();
-      await callStaffRpc("settle_simulated_payment_dev_only", {
-        p_session_token: sessionToken,
-        p_registration: verified.context.vehicleRegistration,
-        p_outcome: outcome,
-        p_payer_name: String(formData.get("fullName") || "").trim(),
-        p_payer_phone: normalisePhone(String(formData.get("phone") || "")),
-        p_payer_email: String(formData.get("email") || "").trim(),
-        p_receipt_token_hash: hashToken(receiptToken),
-        p_receipt_token_ciphertext: encryptToken(receiptToken),
-      }, "write");
-    } else await commit((db) => {
+    await commit((db) => {
       savePayer(db, sessionToken, {
         fullName: String(formData.get("fullName") || ""),
         phone: String(formData.get("phone") || ""),
@@ -112,9 +150,7 @@ export async function simulatedPaymentAction(_previous: ActionState, formData: F
     redirect(DRIVER_SESSION_PATH);
   } catch (error) {
     rethrowIfRedirect(error);
-    if (isMissingSupabaseRpc(error)) return { error: error.userMessage };
     if (error instanceof OpError) return { error: error.message };
-    if (isSupabaseDatabaseError(error)) return { error: error.userMessage };
     return { error: "The payment simulation could not be completed. Please try again." };
   }
 }

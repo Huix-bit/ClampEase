@@ -96,7 +96,7 @@ async function loadSupabase() {
     select("profiles", "id,full_name,email,role,notify_telegram,created_at,updated_at"),
     select("clamps", "id,clamp_code,status,device_id,released_by,released_at,created_at,updated_at,last_seen_at,device_booted_at,device_rssi,device_uptime_s,device_lock_state,device_lock_changed_at,device_secret_set_at"),
     select("vehicle_records", "id,clamp_id,vehicle_registration,vehicle_registration_normalized,vehicle_details,fine_description,fine_amount,deployment_date,officer_id,fine_type_id,device_locked_at,created_at,updated_at"),
-    select("payments", "id,clamp_id,vehicle_record_id,payment_reference,amount,payment_status,payment_method,simulated,expires_at,paid_at,created_at"),
+    select("payments", "id,clamp_id,vehicle_record_id,payment_reference,amount,payment_status,payment_method,simulated,expires_at,paid_at,created_at,stripe_reference"),
     select("tamper_alerts", "id,clamp_id,alert_type,description,alert_status,source,telegram_notified,telegram_error,detected_at,acknowledged_by,acknowledged_at"),
     select("activity_logs", "id,user_id,clamp_id,action,description,created_at"),
     client.from("system_settings").select("id,telegram_notifications_enabled,created_at,updated_at").eq("id", 1).maybeSingle(),

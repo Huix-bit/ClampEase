@@ -19,6 +19,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ token:
     ["Payment date", formatDateTime(receipt.paidAt)],
     ["Status", receipt.paymentStatus],
     ["Payment type", receipt.simulated ? "Simulated payment" : receipt.paymentMethodLabel],
+    ...(receipt.stripeReference ? [["Stripe reference", receipt.stripeReference]] : []),
   ];
 
   return (
