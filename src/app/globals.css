@@ -1595,3 +1595,28 @@ a:focus-visible {
 .spin { animation: clampease-spin 1s linear infinite; }
 @keyframes clampease-spin { to { transform: rotate(360deg); } }
 .pay-now-form .action-link { border: 0; cursor: pointer; }
+
+/* FPX bank list (local demo only) */
+.fpx-banks { margin: 0 0 8px; padding: 0; border: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.fpx-banks legend { margin-bottom: 8px; color: #344756; font-size: 13px; font-weight: 650; }
+.driver-form .fpx-bank { margin: 0; display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 1px solid #c8d3db; color: var(--ink); font-size: 14px; font-weight: 400; cursor: pointer; }
+.driver-form .fpx-bank input { width: auto; min-height: 0; }
+.payment-subhead { margin: 22px 0 8px; color: var(--navy); font-size: 15px; }
+
+/* Fictional demo bank: deliberately neutral greys */
+.demo-bank { min-height: 100vh; padding: 0 16px 40px; background: #f2f2f0; color: #222; font-family: Georgia, "Times New Roman", serif; }
+.demo-bank-banner { margin: 0 -16px 32px; padding: 10px 16px; background: #222; color: #fff; text-align: center; font: 700 14px/1.4 system-ui, sans-serif; letter-spacing: 0.04em; text-transform: uppercase; }
+.demo-bank-card { max-width: 420px; margin: 0 auto; padding: 28px 24px; background: #fff; border: 2px dashed #888; }
+.demo-bank-name { margin: 0; color: #666; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; }
+.demo-bank-card h1 { margin: 6px 0 18px; font-size: 24px; font-weight: 600; }
+.demo-bank-card dl { margin: 0 0 22px; }
+.demo-bank-card dl div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid #ddd; }
+.demo-bank-card dt { color: #666; }
+.demo-bank-card dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.demo-bank-amount { font-size: 20px; }
+.demo-bank-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.demo-bank-actions button { flex: 1 1 140px; min-height: 46px; border: 2px solid #222; font: 600 15px system-ui, sans-serif; cursor: pointer; }
+.demo-bank-approve { background: #222; color: #fff; }
+.demo-bank-decline { background: #fff; color: #222; }
+.demo-bank-error { flex-basis: 100%; margin: 0; color: #8a1c1c; font: 13px system-ui, sans-serif; }
+.demo-bank-cancel { display: inline-block; margin-top: 18px; color: #555; font: 13px system-ui, sans-serif; }
