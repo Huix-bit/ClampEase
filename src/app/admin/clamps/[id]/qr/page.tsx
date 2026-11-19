@@ -5,9 +5,11 @@ import QRCode from "qrcode";
 import { ArrowLeft } from "lucide-react";
 import { requireOfficer } from "@/lib/auth";
 import { clampDetail, clampQrUrl } from "@/lib/queries";
+import { appUrl } from "@/lib/format";
 import AdminNavigation from "../../../AdminNavigation";
 import QrActions from "../../QrActions";
 import RotateQrForm from "./RotateQrForm";
+import StaffHeader from "@/app/admin/StaffHeader";
 
 /** ADMIN only: the clamp's fixed driver QR label (Migration 017). Officers get a 404. */
 export default async function ClampQrLabelPage({ params }: { params: Promise<{ id: string }> }) {
@@ -21,7 +23,7 @@ export default async function ClampQrLabelPage({ params }: { params: Promise<{ i
 
   return (
     <main className="admin-page">
-      <header className="admin-header"><Link className="brand" href="/admin/dashboard"><span className="brand-mark">CE</span>ClampEase</Link><span className="admin-role">{officer.fullName}</span></header>
+      <StaffHeader officer={officer} />
       <AdminNavigation active="inventory" isAdmin />
       <div className="admin-main form-page-main">
         <Link className="back-link" href="/admin/clamps/inventory"><ArrowLeft size={15} /> Clamp inventory</Link>
@@ -33,7 +35,7 @@ export default async function ClampQrLabelPage({ params }: { params: Promise<{ i
               <figcaption>{code}</figcaption>
             </figure>
             <p className="qr-caption">This QR is fixed to the clamp and reused for every deployment. It only opens a plate check; fine details appear when the plate matches the vehicle the clamp is currently locked on.</p>
-            <QrActions image={image} clampCode={code} />
+            <QrActions image={image} clampCode={code} payUrl={`${appUrl()}/pay`} />
             <p className="qr-caption">Link: <code className="qr-link">{qr.url}</code></p>
           </> : <p className="empty-state">{qr.unavailable ? "Clamp QR codes require Migration 017. No local data was used." : "This clamp has no driver QR yet. Issue one below, then print and attach it."}</p>}
         </section>

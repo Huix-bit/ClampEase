@@ -7,6 +7,7 @@ import { deploymentOptions } from "@/lib/queries";
 import { todayInKualaLumpur } from "@/lib/format";
 import AdminNavigation from "../../AdminNavigation";
 import DeploymentForm from "../DeploymentForm";
+import StaffHeader from "@/app/admin/StaffHeader";
 
 /** OFFICER only: ADMIN gets the same 404 as an unknown page (deploy_clamp also refuses ADMIN). */
 export default async function NewClampPage() {
@@ -16,7 +17,7 @@ export default async function NewClampPage() {
 
   return (
     <main className="admin-page">
-      <header className="admin-header"><Link className="brand" href="/admin/dashboard"><span className="brand-mark">CE</span>ClampEase</Link><span className="admin-role">{officer.fullName}</span></header>
+      <StaffHeader officer={officer} />
       <AdminNavigation active="clamps" isAdmin={false} />
       <div className="admin-main form-page-main">
         <Link className="back-link" href="/admin/clamps"><ArrowLeft size={15} /> Clamp management</Link>

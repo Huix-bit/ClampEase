@@ -3,7 +3,7 @@
 import { Download, Printer } from "lucide-react";
 
 /** Print/download the clamp's fixed driver QR; the printed label carries the Clamp ID under the code. */
-export default function QrActions({ image, clampCode }: { image: string; clampCode: string }) {
+export default function QrActions({ image, clampCode, payUrl }: { image: string; clampCode: string; payUrl: string }) {
   function printQr() {
     const printWindow = window.open("", "_blank", "width=520,height=680");
     if (!printWindow) return;
@@ -19,7 +19,7 @@ export default function QrActions({ image, clampCode }: { image: string; clampCo
     code.textContent = clampCode;
     code.style.cssText = "font-size:28px;font-weight:700;letter-spacing:2px;margin-top:8px";
     const hint = doc.createElement("p");
-    hint.textContent = "Scan to pay, or visit /pay and enter this Clamp ID";
+    hint.textContent = `Scan to pay, or visit ${payUrl} and enter this Clamp ID`;
     hint.style.cssText = "font-size:14px;margin:6px 0 0";
     figure.append(imageElement, code, hint);
     doc.body.append(figure);

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Check, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Check, ShieldCheck } from "lucide-react";
 import { receiptByToken } from "@/lib/queries";
 import { formatDateTime, formatRM } from "@/lib/format";
 import ReceiptActions from "./ReceiptActions";
@@ -34,6 +34,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ token:
         </dl>
         <ReceiptActions receipt={receipt} />
         <p className="receipt-release-note">Payment does not unlock or release the physical clamp. An officer must manually remove it and record the removal.</p>
+        <Link className="back-link" href="/pay/session"><ArrowLeft size={15} /> Back to fine</Link>
       </section>
     </main>
   );

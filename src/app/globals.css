@@ -1604,7 +1604,7 @@ a:focus-visible {
 .payment-subhead { margin: 22px 0 8px; color: var(--navy); font-size: 15px; }
 
 /* Fictional demo bank: deliberately neutral greys */
-.demo-bank { min-height: 100vh; padding: 0 16px 40px; background: #f2f2f0; color: #222; font-family: Georgia, "Times New Roman", serif; }
+.demo-bank { min-height: 100vh; padding: 0 16px 40px; background: #f2f2f0; color: #222; font-family: Georgia, "Times New Roman", serif; font-variant-numeric: lining-nums tabular-nums; }
 .demo-bank-banner { margin: 0 -16px 32px; padding: 10px 16px; background: #222; color: #fff; text-align: center; font: 700 14px/1.4 system-ui, sans-serif; letter-spacing: 0.04em; text-transform: uppercase; }
 .demo-bank-card { max-width: 420px; margin: 0 auto; padding: 28px 24px; background: #fff; border: 2px dashed #888; }
 .demo-bank-name { margin: 0; color: #666; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; }

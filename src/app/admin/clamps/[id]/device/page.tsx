@@ -6,6 +6,7 @@ import { clampDetail, deviceHealth } from "@/lib/queries";
 import { formatDateTime } from "@/lib/format";
 import AdminNavigation from "../../../AdminNavigation";
 import DeviceSecretForm from "./DeviceSecretForm";
+import StaffHeader from "@/app/admin/StaffHeader";
 
 /** ADMIN only: device connection status and the per-device secret (Migration 018). Officers get a 404. */
 export default async function ClampDevicePage({ params }: { params: Promise<{ id: string }> }) {
@@ -20,7 +21,7 @@ export default async function ClampDevicePage({ params }: { params: Promise<{ id
 
   return (
     <main className="admin-page">
-      <header className="admin-header"><Link className="brand" href="/admin/dashboard"><span className="brand-mark">CE</span>ClampEase</Link><span className="admin-role">{officer.fullName}</span></header>
+      <StaffHeader officer={officer} />
       <AdminNavigation active="inventory" isAdmin />
       <div className="admin-main form-page-main">
         <Link className="back-link" href="/admin/clamps/inventory"><ArrowLeft size={15} /> Clamp inventory</Link>

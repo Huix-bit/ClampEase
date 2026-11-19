@@ -1,11 +1,11 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
-import { Activity, AlertTriangle, Banknote, LogOut, Radio, ShieldCheck } from "lucide-react";
+import { Activity, AlertTriangle, Banknote, Radio } from "lucide-react";
 import { requireOfficer } from "@/lib/auth";
-import { logoutAction } from "@/lib/actions/auth";
 import { dashboardData, deviceDirectory } from "@/lib/queries";
 import { formatDateTime, formatRM } from "@/lib/format";
+import { actionLabel, paymentStatusLabel } from "@/lib/labels";
 import AdminNavigation from "../AdminNavigation";
+import StaffHeader from "@/app/admin/StaffHeader";
 
 export default async function AdminDashboardPage() {
   const officer = await requireOfficer();
@@ -23,12 +23,17 @@ export default async function AdminDashboardPage() {
     { label: "Devices offline", value: `${offline}/${devices.length}` },
   ];
 
+  // Collapse consecutive identical entries (same action, text and person) into one row with a count.
+  const activity: { item: (typeof data.activity)[number]; count: number }[] = [];
+  for (const item of data.activity) {
+    const previous = activity.at(-1);
+    if (previous && previous.item.action === item.action && previous.item.description === item.description && previous.item.userName === item.userName) previous.count += 1;
+    else activity.push({ item, count: 1 });
+  }
+
   return (
     <main className="admin-page">
-      <header className="admin-header">
-        <Link className="brand" href="/admin/dashboard"><span className="brand-mark"><ShieldCheck size={19} /></span>ClampEase</Link>
-        <div className="admin-user"><span>{officer.fullName}</span><form action={logoutAction}><button type="submit" aria-label="Sign out"><LogOut size={17} /> <span>Sign out</span></button></form></div>
-      </header>
+      <StaffHeader officer={officer} />
       <AdminNavigation active="dashboard" isAdmin={officer.role === "ADMIN"} />
       <div className="admin-main">
         <div className="admin-title-row"><div><p className="eyebrow">Operations</p><h1>Dashboard</h1></div><span className="demo-chip">Prototype data</span></div>
@@ -42,11 +47,11 @@ export default async function AdminDashboardPage() {
         <div className="dashboard-columns">
           <section className="admin-section">
             <div className="section-heading"><div><Activity size={18} /><h2>Recent activity</h2></div><span>{data.activity.length} entries</span></div>
-            {data.activity.length ? <ul className="activity-list">{data.activity.map((item) => <li key={`${item.action}-${item.createdAt}`}><span className="activity-marker" /><div><strong>{item.action.replaceAll("_", " ")}</strong><p>{item.description}</p><small>{item.userName} · {formatDateTime(item.createdAt)}</small></div></li>)}</ul> : <p className="empty-state">No activity has been recorded.</p>}
+            {activity.length ? <ul className="activity-list">{activity.map(({ item, count }) => <li key={`${item.action}-${item.createdAt}`}><span className="activity-marker" /><div><strong>{actionLabel(item.action)}{count > 1 ? ` ×${count}` : ""}</strong><p>{item.description}</p><small>{item.userName} · {formatDateTime(item.createdAt)}</small></div></li>)}</ul> : <p className="empty-state">No activity has been recorded.</p>}
           </section>
           <section className="admin-section">
             <div className="section-heading"><div><Banknote size={18} /><h2>Recent payments</h2></div><span>{data.payments.length} records</span></div>
-            {data.payments.length ? <div className="payment-list">{data.payments.map((payment) => <div className="payment-item" key={payment.id}><div><strong>{payment.paymentReference}</strong><small>{payment.clampCode} · {payment.vehicleRegistration}</small></div><div className="payment-value"><strong>{formatRM(payment.amount)}</strong><small>{payment.paymentStatus.replaceAll("_", " ")}{payment.simulated ? " · Simulated" : ""}</small></div></div>)}</div> : <p className="empty-state">No payments have been recorded.</p>}
+            {data.payments.length ? <div className="payment-list">{data.payments.map((payment) => <div className="payment-item" key={payment.id}><div><strong>{payment.paymentReference}</strong><small>{payment.clampCode} · {payment.vehicleRegistration}</small></div><div className="payment-value"><strong>{formatRM(payment.amount)}</strong><small>{paymentStatusLabel(payment.paymentStatus)}{payment.simulated ? " · Simulated" : ""}</small></div></div>)}</div> : <p className="empty-state">No payments have been recorded.</p>}
             <div className="prototype-note"><AlertTriangle size={16} /><span>Payment figures are prototype records. Payment success never releases a clamp.</span></div>
           </section>
         </div>

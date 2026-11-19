@@ -14,7 +14,7 @@ export default async function DemoBankPage() {
   const result = await openVerifiedDriver();
   if (result.kind !== "verified") redirect("/pay/session");
   const { context } = result;
-  if (context.paymentStatus === "PAID" || context.clampStatus !== "LOCKED") redirect("/pay/session");
+  if (context.paymentStatus === "PAID" || context.clampStatus !== "LOCKED" || !context.payerName || !context.payerPhone) redirect("/pay/session");
 
   return (
     <main className="demo-bank">

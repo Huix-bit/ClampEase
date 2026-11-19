@@ -1,8 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { AlertTriangle, Check, Search } from "lucide-react";
+import { AlertTriangle, Search } from "lucide-react";
 import { requireOfficer } from "@/lib/auth";
-import { logoutAction } from "@/lib/actions/auth";
 import { activityDirectory, alertDirectory, assistanceDirectory, awaitingRemovalPayments, refundReviewLogs, clampDirectory, deviceDirectory, fineTypeDirectory, inventoryDirectory, paymentDirectory, releaseDirectory, settingsSnapshot, staffDirectory, vehicleDirectory } from "@/lib/queries";
 import { approveStaffAction, revokeStaffAction } from "@/lib/actions/staff";
 import { formatDate, formatDateTime, formatRM } from "@/lib/format";
@@ -15,11 +14,12 @@ import { ClampDeviceForm, EditFineTypeForm, FineTypeActiveButton, NewClampForm, 
 import { ChangePasswordForm, EditNameForm } from "./ProfileForms";
 import SettingsForm from "./SettingsForm";
 import StaffActionButton from "./StaffActionButton";
+import StaffHeader from "@/app/admin/StaffHeader";
 
 const titles: Record<string, string> = {
   clamps: "Active clamps",
   payments: "Payment management",
-  alerts: "Tamper alerts",
+  alerts: "Alerts & assistance",
   release: "Clamp release",
   activity: "Activity logs",
   inventory: "Clamp inventory",
@@ -147,7 +147,7 @@ export async function AdminSectionView({ section, query }: { section: string; qu
 
   return (
     <main className="admin-page">
-      <header className="admin-header"><Link className="brand" href="/admin/dashboard"><span className="brand-mark"><Check size={19} /></span>ClampEase</Link><div className="admin-user"><span>{officer.fullName}</span><span className="admin-role">{officer.role}</span><form action={logoutAction}><button type="submit" aria-label="Sign out">Sign out</button></form></div></header>
+      <StaffHeader officer={officer} />
       <AdminNavigation active={section} isAdmin={officer.role === "ADMIN"} />
       <AdminSubNavigation active={section} isAdmin={officer.role === "ADMIN"} />
       <div className="admin-main">

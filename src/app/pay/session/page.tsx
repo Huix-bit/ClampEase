@@ -8,7 +8,7 @@ import DriverShell from "../DriverShell";
 import SimulatedPaymentForm from "../SimulatedPaymentForm";
 import PayNowForm from "../PayNowForm";
 import FpxBankList from "../FpxBankList";
-import { checkoutState, demoBankAvailable, onlinePaymentsConfigured, simulatedPaymentsAvailable } from "@/lib/payments";
+import { checkoutState, DEMO_FPX_BANKS, demoBankAvailable, onlinePaymentsConfigured, simulatedPaymentsAvailable } from "@/lib/payments";
 
 export const dynamic = "force-dynamic";
 
@@ -56,6 +56,7 @@ export default async function DriverSessionPage({ searchParams }: { searchParams
   const online = onlinePaymentsConfigured();
   const simulated = simulatedPaymentsAvailable();
   const demoBank = demoBankAvailable();
+  const payer = { name: context.payerName || "", phone: context.payerPhone || "", email: context.payerEmail || "" };
 
   return (
     <DriverShell>
@@ -86,11 +87,13 @@ export default async function DriverSessionPage({ searchParams }: { searchParams
             <h2>{state === "FAILED" || checkout === "cancelled" ? "Try again" : "Payment"}</h2>
             {online ? <PayNowForm attempt={randomBytes(8).toString("hex")} label={state === "FAILED" || checkout === "cancelled" ? "Try again" : `Pay ${formatRM(context.fineAmount)} now`} />
               : !simulated && <p>Online payment is not available right now. Please contact the officer on site.</p>}
-            {simulated && <>
+            {simulated && (demoBank ? <>
+              <p>Demo only: pick a bank to simulate FPX. This does not unlock or release the physical clamp.</p>
+              <FpxBankList banks={DEMO_FPX_BANKS} payer={payer} />
+            </> : <>
               <p>Local demo: complete the prototype payment form. This does not unlock or release the physical clamp.</p>
-              {demoBank && <><h3 className="payment-subhead">FPX online banking (demo)</h3><FpxBankList /><h3 className="payment-subhead">Other simulation</h3></>}
-              <SimulatedPaymentForm payer={{ name: context.payerName || "", phone: context.payerPhone || "", email: context.payerEmail || "" }} />
-            </>}
+              <SimulatedPaymentForm payer={payer} />
+            </>)}
           </>}
         </section>
       )}

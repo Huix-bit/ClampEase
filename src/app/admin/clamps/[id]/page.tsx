@@ -9,6 +9,7 @@ import AdminNavigation from "../../AdminNavigation";
 import DeploymentForm from "../DeploymentForm";
 import PhysicalLockForm from "../PhysicalLockForm";
 import RedeployForm from "../RedeployForm";
+import StaffHeader from "@/app/admin/StaffHeader";
 
 export default async function ClampDetailsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -23,7 +24,7 @@ export default async function ClampDetailsPage({ params }: { params: Promise<{ i
 
   return (
     <main className="admin-page">
-      <header className="admin-header"><Link className="brand" href="/admin/dashboard"><span className="brand-mark">CE</span>ClampEase</Link><span className="admin-role">{officer.fullName}</span></header>
+      <StaffHeader officer={officer} />
       <AdminNavigation active="clamps" isAdmin={officer.role === "ADMIN"} />
       <div className="admin-main form-page-main">
         <Link className="back-link" href="/admin/clamps"><ArrowLeft size={15} /> Clamp management</Link>

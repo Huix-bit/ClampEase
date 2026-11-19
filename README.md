@@ -106,36 +106,23 @@ Sensitive credentials must be stored in the appropriate server-side environment 
 
 ## Current Software Status
 
-Implemented in the current repository:
+Implemented:
 
-- Next.js App Router landing page, officer login, protected dashboard, and admin directory views for clamps, vehicles, payments, tamper alerts, clamp release, activity logs, and settings.
-- Authenticated clamp registration with unique IDs, required-field/date/amount validation, normalized vehicle registrations, and officer assignment. New deployments persist a clamp, vehicle record, payment session, and activity log through the existing storage abstraction.
-- Searchable clamp and vehicle directories. Clamp records support status filtering and sorting; clamp and vehicle detail routes show associated fine, payment, deployment, officer, and status information.
-- Current unpaid deployments can be edited. Editing a vehicle registration rotates the secure QR session, so the prior link is revoked. QR codes contain only the unpredictable driver-session URL, are rendered for officers on the clamp detail page, and can be downloaded or printed.
-- Paid, awaiting-removal, and released deployments are read-only in the edit forms to preserve payment and release history.
-- Newly registered deployments can be manually confirmed as physically LOCKED by an authenticated officer after reviewing the vehicle/deployment details and checking an explicit confirmation box. The server validates the AVAILABLE-to-LOCKED transition and records the officer, timestamp, and activity log; this action sends no hardware command.
-- Local demo data stored in the ignored `data/store.json` file. The first run seeds demonstration officers, clamp records, payment records, and a sample alert.
-- Supabase Auth sign-in uses `@supabase/ssr` cookies when the public Supabase URL and publishable key are configured. Middleware refreshes the session; server code calls `auth.getUser()` and checks the trusted `app_metadata.role` plus an RLS-protected profile row. With Supabase configuration absent, the local bcrypt account and signed officer-cookie fallback remains available.
-- The operational data adapter uses local `data/store.json` only in local mode. In Supabase mode, Admin and Officer reads use the cookie-backed authenticated session and RLS-protected Supabase tables; writes use approved database RPCs. Supabase mode never falls back to local JSON.
-- The linked Production database has migrations 001–010 applied and Migration 011 pending. Deployment create/edit, secure QR retrieval/reissue, audited tamper acknowledgement, and the approved Driver verification/settlement flow depend on Migration 011 and remain unavailable until that migration is separately reviewed and deployed. Missing RPCs fail clearly; they do not switch to local data.
-- Local mode supports simulated payment success/failure, the paid-only receipt page, PDF generation, and browser printing. Supabase settlement remains blocked until Migration 011.
-- Local mode supports alert acknowledgment, physical LOCK confirmation, and physical-removal confirmation. In Supabase mode, alert acknowledgment awaits its audited Migration 011 RPC; physical LOCK uses the existing RPC. The application restricts removal confirmation to OFFICER, while the current database still needs Migration 011 to enforce that restriction for direct RPC callers. No action sends a hardware command.
+- **Staff portal (ADMIN / OFFICER):** dashboard with device health, clamp inventory, fine types, staff approval, activity logs, settings, active clamps, payments, alerts & assistance, and clamp release. ADMIN manages inventory, fine types, staff and QR labels; OFFICER deploys clamps, records the physical LOCK and records removal. Role-restricted pages return 404 for the other role.
+- **Deployments:** an OFFICER deploys an inventory clamp with a fine type and vehicle registration; the amount comes from the fine type. Each clamp has a fixed driver QR that only opens a plate check.
+- **Driver portal:** QR link or Clamp ID fallback, plate match, fine details, payment, receipt (PDF and print). Payment never releases a clamp; an officer removes it manually and records the removal.
+- **Payments (Stripe):** Stripe Checkout (MYR, card or FPX) with a signed webhook. The database marks a payment paid only when Stripe reports `paid` and the amount and currency match. See [docs/STRIPE.md](docs/STRIPE.md).
+- **Database (Supabase):** migrations 001–019 are deployed. Staff reads use the RLS-limited session; writes go through reviewed RPCs. Simulated settlement stays blocked in the database.
+- **Device integration:** `/api/device/event` accepts HMAC-signed ESP32 events (boot, heartbeat, lock, unlock, vibration, assist) with replay and staleness checks, per-device secrets issued in the portal, and server-side Telegram alerts. `scripts/simulate-device.mjs` signs events like the firmware for testing.
+- **Local demo mode** (`CLAMPEASE_AUTH_MODE=local`): seeded demo data in `data/store.json`, simulated payments and a fictional "ClampEase Demo Bank" for presentations. Neither is available in Supabase mode or on Vercel Production.
 
-Still incomplete or unconnected:
+Still pending:
 
-- There is no delete action or dedicated redeployment workflow in the UI. A released clamp ID remains an existing physical clamp; register a different ID for a new physical clamp. Paid and historical deployments remain read-only.
-- LOCK confirmation is currently an officer's manual website record, not a sensor-confirmed ESP32 event. Hardware reporting and event provenance are not connected.
-- Settings are currently displayed but cannot yet be edited from the portal.
-- Migrations 001–010 are applied to the currently linked Production project; Migration 011 is pending and has not been applied by this integration work.
-- Staff reads use the RLS-limited session client and publishable key. No service-role adapter is used for normal application requests. Local authentication and `data/store.json` are available only in local mode; demo records are not imported or moved.
-- Existing RPCs support staff identity, audited payer-detail lookup, physical LOCK, and independent receipt-token lookup. Workflows requiring Migration 011 fail clearly when their RPC is absent. Simulated settlement remains simulation-only and disabled by default; it is not payment verification or a Production payment flow. Real settlement requires a future signed Stripe webhook. Stripe, Telegram delivery, and ESP32 integration are not implemented.
-- Only staff provisioned with a trusted `app_metadata.role` claim receive a matching profile row. User-editable `user_metadata` cannot grant privileges. Use `node scripts/provision-staff.mjs` from a trusted environment with a service-role key supplied only through environment variables to grant or revoke staff access. Grant a role only after the invitee has accepted the invitation and set a password; see [Staff provisioning order](docs/SUPABASE-RUNTIME-INTEGRATION.md#staff-provisioning-order).
-- pgTAP tests cover anon, unprovisioned, OFFICER, ADMIN, driver verification/receipt access, sensitive payment columns, the per-session verification lockout, and the proposed workflow function grant matrix. They have not been executed; migration 011 has not been applied and Docker is not being used.
-- Telegram delivery and ESP32/device webhooks are not connected to a deployed service. Hardware events remain untested.
-- Payments are simulations only; no real payment provider is integrated.
-- Hardware component selection and firmware remain subject to testing and supervisor confirmation.
+- **Firmware:** the ESP32 sketch in `firmware/` needs rework and hardware testing before field use.
+- **Staff sign-up** needs Supabase Auth; the local demo cannot create pending staff accounts.
+- pgTAP tests in `supabase/tests` have not been run on this machine (no Docker).
 
-The dashboard and demo records are suitable for development demonstrations, not real enforcement or payment processing.
+The dashboard and demo records are for development demonstrations, not real enforcement.
 
 ## Repository Structure
 

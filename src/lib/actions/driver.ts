@@ -155,6 +155,26 @@ export async function simulatedPaymentAction(_previous: ActionState, formData: F
   }
 }
 
+/** Demo bank only: saves the payer's name and phone, then opens the fictional bank. */
+export async function startDemoBankAction(_previous: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    if (!demoBankAvailable()) return { error: "The demo bank is not available on this server." };
+    const verified = await openVerifiedDriver();
+    if (verified.kind !== "verified") return { error: "Your session has ended. Scan the clamp QR and enter your registration again." };
+    const { sessionToken } = verified;
+    await commit((db) => savePayer(db, sessionToken, {
+      fullName: String(formData.get("fullName") || ""),
+      phone: String(formData.get("phone") || ""),
+      email: String(formData.get("email") || ""),
+    }));
+    redirect("/pay/demo-bank");
+  } catch (error) {
+    rethrowIfRedirect(error);
+    if (error instanceof OpError) return { error: error.message };
+    return { error: "The demo bank could not be opened. Please try again." };
+  }
+}
+
 /** Demo bank only (see demoBankAvailable): Approve or Decline settles through the simulated path. */
 export async function demoBankAction(_previous: ActionState, formData: FormData): Promise<ActionState> {
   try {
