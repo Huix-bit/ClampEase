@@ -2,7 +2,7 @@
 
 ClampEase is a university Integrated Design Project that aims to improve the management and monitoring of vehicle wheel clamps. The proposed system combines an ESP32-based monitoring unit, an online management portal, QR-code access for drivers, payment-status recording and Telegram notifications for tamper events.
 
-> **Project status:** Under development. This repository is being prepared for the ClampEase prototype. Features described as planned or proposed are not yet confirmed as fully implemented.
+> **Project status:** Prototype. The web portal, Stripe payments, Supabase database and device integration are implemented; the ESP32 firmware and hardware are still being reworked. See [Current Software Status](#current-software-status).
 
 ## Project Overview
 
@@ -10,8 +10,8 @@ Traditional wheel-clamp processes can involve manual record keeping and limited 
 
 The project has two main user interfaces:
 
-- **Officer/Admin Portal** – for authorised officers to register clamp deployments, enter vehicle and fine details, review payment status, view tamper alerts and confirm that a clamp can be manually removed.
-- **Driver Payment Portal** – reached through the QR code associated with a clamp/payment session. It is intended to let a driver view the relevant fine information and complete the configured payment process.
+- **Staff Portal** – for ADMIN and OFFICER accounts. ADMINs manage the clamp inventory, QR labels, fine types and staff; OFFICERs deploy clamps, record the physical lock and record removal. Both review payments, tamper alerts and driver assistance requests.
+- **Driver Payment Portal** – reached through the clamp's fixed QR code (or by entering the Clamp ID at `/pay`). After the vehicle registration matches, the driver sees the fine, pays online and gets a receipt.
 
 ## How the System Is Intended to Work
 
@@ -36,9 +36,7 @@ The latest proposed operation flow is:
 
 **Important:** The latest design uses manual removal by the officer. Automatic mechanical unlocking by a motor or linear actuator is not part of the current proposed workflow.
 
-## Main Features
-
-### Planned hardware functions
+## Planned Hardware Functions
 
 - ESP32-based control and sensor monitoring.
 - NFC-card access for the switch-box operation.
@@ -47,22 +45,13 @@ The latest proposed operation flow is:
 - Tamper-wire monitoring to detect a suspected cut or open circuit.
 - Buzzer alert and status LEDs.
 - LTE-based Internet connectivity, subject to the selected modem/hotspot implementation.
-- QR code associated with the relevant clamp or payment session.
+- QR code fixed to each clamp.
 
-### Planned web and backend functions
+The web and backend functions are implemented; see [Current Software Status](#current-software-status).
 
-- Admin portal for clamp deployment and vehicle/fine records.
-- Driver-facing payment page accessed through a QR-code link.
-- Payment-status tracking and receipt generation.
-- Tamper-alert records and Telegram notifications.
-- Role-protected admin access.
-- Responsive pages for desktop, tablet, and mobile use.
+## Technology Stack
 
-## Proposed Technology Stack
-
-The final implementation may change as the prototype is developed and tested.
-
-| Area | Proposed technology |
+| Area | Technology |
 |---|---|
 | Microcontroller | ESP32 |
 | Hardware programming | Arduino framework / ESP32-compatible tooling |
@@ -70,7 +59,8 @@ The final implementation may change as the prototype is developed and tested.
 | Styling | Tailwind CSS |
 | Database and backend services | Supabase |
 | Database | PostgreSQL (through Supabase) |
-| Notifications | Telegram Bot API |
+| Payments | Stripe Checkout (card and FPX, MYR) |
+| Notifications | Telegram Bot API (sent by the server) |
 | Source control | GitHub |
 | Frontend deployment | Vercel |
 | Internet connectivity | LTE modem or Wi-Fi hotspot, depending on the selected hardware |
@@ -92,11 +82,11 @@ The hardware list is still being finalised with the project supervisor. The curr
 | Red and green LEDs | Indicates system or clamp status | Proposed |
 | 16×2 I2C LCD | Possible status display | Subject to supervisor confirmation |
 
-The final component selection, wiring, voltage requirements, and enclosure arrangement will be documented after hardware testing.
+The current firmware targets an ADXL345 accelerometer, LOCK/UNLOCK/ASSIST buttons and Wi-Fi; its wiring is in [firmware/README.md](firmware/README.md). The final component selection, wiring, voltage requirements and enclosure will be documented after hardware testing.
 
 ## Software Architecture
 
-The intended system is divided into three parts:
+The system is divided into three parts:
 
 1. **ESP32 device:** Reads the hardware inputs and sensors, controls local indicators and the buzzer, and communicates with the backend through an Internet connection.
 2. **Web application:** Provides the driver-facing payment flow and the protected officer/admin portal.
@@ -108,13 +98,13 @@ Sensitive credentials must be stored in the appropriate server-side environment 
 
 Implemented:
 
-- **Staff portal (ADMIN / OFFICER):** dashboard with device health, clamp inventory, fine types, staff approval, activity logs, settings, active clamps, payments, alerts & assistance, and clamp release. ADMIN manages inventory, fine types, staff and QR labels; OFFICER deploys clamps, records the physical LOCK and records removal. Role-restricted pages return 404 for the other role.
+- **Staff portal (ADMIN / OFFICER):** tabs are Dashboard (metrics, device health, recent activity and payments), Clamps (Active, Release, and Inventory for ADMIN), Payments, Alerts (tamper alerts and driver assistance), Management (Staff, Fine types, Activity logs; ADMIN only) and Settings. ADMIN manages inventory, device secrets, QR labels, fine types and staff approval; OFFICER deploys clamps, records the physical LOCK, records removal and returns clamps to service. Pages for the other role return 404.
 - **Deployments:** an OFFICER deploys an inventory clamp with a fine type and vehicle registration; the amount comes from the fine type. Each clamp has a fixed driver QR that only opens a plate check.
 - **Driver portal:** QR link or Clamp ID fallback, plate match, fine details, payment, receipt (PDF and print). Payment never releases a clamp; an officer removes it manually and records the removal.
 - **Payments (Stripe):** Stripe Checkout (MYR, card or FPX) with a signed webhook. The database marks a payment paid only when Stripe reports `paid` and the amount and currency match. See [docs/STRIPE.md](docs/STRIPE.md).
 - **Database (Supabase):** migrations 001–019 are deployed. Staff reads use the RLS-limited session; writes go through reviewed RPCs. Simulated settlement stays blocked in the database.
 - **Device integration:** `/api/device/event` accepts HMAC-signed ESP32 events (boot, heartbeat, lock, unlock, vibration, assist) with replay and staleness checks, per-device secrets issued in the portal, and server-side Telegram alerts. `scripts/simulate-device.mjs` signs events like the firmware for testing.
-- **Local demo mode** (`CLAMPEASE_AUTH_MODE=local`): seeded demo data in `data/store.json`, simulated payments and a fictional "ClampEase Demo Bank" for presentations. Neither is available in Supabase mode or on Vercel Production.
+- **Local demo mode** (`CLAMPEASE_AUTH_MODE=local`): seeded demo data in `data/store.json`. For presentations the pay page shows an FPX bank list that opens the fictional "ClampEase Demo Bank" (Approve or Decline, no real money). The demo bank and simulated payments are unavailable in Supabase mode, and `/pay/demo-bank` returns 404 on Vercel Production.
 
 Still pending:
 
@@ -128,17 +118,18 @@ The dashboard and demo records are for development demonstrations, not real enfo
 
 ```text
 ClampEase/
-├── README.md
-├── package.json
-├── .env.example
+├── docs/                    # Stripe and Supabase runtime notes
+├── firmware/                # ESP32 sketch (being reworked)
+├── scripts/                 # Staff provisioning, ingest secret, device and Stripe simulators
+├── supabase/                # Migrations 001–019 and pgTAP tests
 └── src/
-	├── app/                 # Next.js pages, route layouts, and styles
+	├── app/                 # Next.js pages (admin, pay, receipt, api) and styles
 	├── middleware.ts        # Protects admin routes
 	└── lib/
 		├── actions/          # Server actions
-		├── db/               # Local/Supabase data engine and business rules
-		├── auth.ts
-		├── driver.ts
+		├── db/               # Local demo store and business rules
+		├── supabase/         # Supabase clients and staff access
+		├── payments.ts       # Stripe and demo payment helpers
 		└── queries.ts
 ```
 
@@ -160,7 +151,7 @@ Copy the generated value into `AUTH_SECRET` in `.env.local`. Keep `.env.local` p
 npm run dev
 ```
 
-Open `http://localhost:3000`. In Supabase mode, staff authentication and operational reads use the signed-in Supabase session; supported changes use RLS-checked RPCs. Workflows that require pending Migration 011 display an unavailable state instead of using local JSON. In local mode, the application uses the local JSON demo store. Supabase mode fails closed when its public URL or publishable key is missing, and production no longer silently defaults to local mode. On first local-store initialization, the development server logs demo credentials and a driver payment link. Demo credentials are for local testing only; the driver link is tied to the local database and `AUTH_SECRET`.
+Open `http://localhost:3000`. In local mode the app uses the JSON demo store; on first run the dev server logs the demo staff credentials and a driver payment link (local testing only). In Supabase mode, staff sign-in and reads use the Supabase session and changes go through RLS-checked RPCs; it fails closed if the public URL or publishable key is missing and never falls back to local data. Stripe needs the server-only variables in [docs/STRIPE.md](docs/STRIPE.md).
 
 Useful checks:
 
@@ -172,17 +163,16 @@ npm run build
 
 The local demo database is created under `data/store.json` and is ignored by Git. To reset demo records, stop the server and remove that file yourself; this deletes local demo changes. Do not use the local JSON store for production or multiple application instances.
 
-Use `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` for the application. Never place a service-role/secret key in a `NEXT_PUBLIC_*` variable or browser code. Sensitive token encryption requires server-only `AUTH_SECRET`. Supabase mode reads only granted columns and does not synchronize or migrate local JSON data. Future application functions must explicitly revoke `PUBLIC`, `anon`, and `authenticated` execution before granting only required roles. See [the Supabase runtime checklist](docs/SUPABASE-RUNTIME-INTEGRATION.md) for the per-feature table/RPC status and Migration 011 dependencies.
+Use `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` for the application. Never place a service-role/secret key in a `NEXT_PUBLIC_*` variable or browser code. Sensitive token encryption requires server-only `AUTH_SECRET`. Supabase mode does not synchronize or migrate local JSON data. See [the Supabase runtime checklist](docs/SUPABASE-RUNTIME-INTEGRATION.md) for per-feature table and RPC details.
 
-### Supabase Migration Review
+### Supabase Migrations
 
-The linked Supabase project `ClampEase` (`gmptdrztjgeirxaunnbl`, Production) has migrations `20261112000100` through `20261113001000` applied; Migration 011 is pending. This history was checked read-only. Migration 011 adds transactional deployment create/edit/session reissue, alert acknowledgement, driver session status, and driver context/receipt lookups. Driver context returns no payer PII and requires recent database verification; expired unpaid sessions remain blocked while paid sessions can be re-verified. Staff mutations require trusted staff claims; direct table writes remain withheld. The database currently permits ADMIN as well as OFFICER to execute the physical-removal RPC; Migration 011 is required to enforce the OFFICER-only rule at the database boundary. That RPC records a manual confirmation and sends no hardware unlock command. The `ensure_rls` event trigger is not changed.
+The linked Supabase project `ClampEase` (`gmptdrztjgeirxaunnbl`, Production) has all migrations `001`–`019` (`20261112000100` to `20261118001900`) deployed; none are pending. Staff mutations require trusted staff claims and direct table writes are withheld; physical removal is OFFICER-only at the database boundary and sends no hardware command.
 
-Migration 011's `settle_simulated_payment_dev_only` RPC is an isolated development/test helper, not payment verification. Its database flag defaults to `false`; the pgTAP fixture enables it only inside its rollback transaction. Do not enable it as a Production payment path. Future real settlement must come from a Stripe webhook that validates the provider signature, amount, currency, payment reference, and idempotency before changing payment status.
+Real settlement comes only from the signed Stripe webhook (Migration 019), which checks amount, currency, payment reference and idempotency. Migration 019 also adds a trigger that blocks simulated settlement, and the dev-only `settle_simulated_payment_dev_only` RPC (Migration 011) stays disabled by its database flag; never enable it in Production.
 
-PostgreSQL's built-in PUBLIC EXECUTE default is not revoked globally. Every future application function must explicitly revoke execution from `PUBLIC`, `anon`, and `authenticated`, then grant only reviewed roles. Migration 010 scopes table default changes to `postgres` and `public`; it leaves Supabase-managed `supabase_admin` defaults alone. No hosted migration or database write is performed by the application. Local demo JSON records are not migrated by SQL.
+Every new database function must explicitly revoke execution from `PUBLIC`, `anon` and `authenticated`, then grant only reviewed roles. The pgTAP suite and concurrency plan are in `supabase/tests/`; run them only against a disposable database.
 
-The pgTAP suite covers future postgres-owned public table/function defaults, RPC EXECUTE grants and fixed `search_path`, TRUNCATE prevention, the RLS event trigger, driver PII privacy, expired sessions, duplicate settlement rejection, payment amount consistency, deployment editing, QR regeneration, and clamp lifecycle. The concurrency plan is in `supabase/tests/CONCURRENCY_PLAN.md`. Migration 011 SQL tests have not been executed; run them only against a disposable database. Do not use Docker for this test suite.
 ## Safety and Security Notes
 
 - The admin portal must require authentication.
@@ -191,7 +181,7 @@ The pgTAP suite covers future postgres-owned public table/function defaults, RPC
 - The Supabase service-role key and Telegram bot token must remain server-side.
 - The ESP32 should not contain privileged backend credentials.
 - Payment completion must be confirmed by the backend or payment provider; a browser-side success message alone must not mark a payment as paid.
-- Test payment flows should be clearly identified as simulations until a payment provider is integrated.
+- Simulated payments and the Demo Bank are local-demo only and must stay clearly labelled as simulations.
 
 ## Project Information
 
