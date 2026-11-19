@@ -7,7 +7,8 @@ import { isMissingSupabaseRpc } from "@/lib/supabase/rpc";
 import DriverShell from "../DriverShell";
 import SimulatedPaymentForm from "../SimulatedPaymentForm";
 import PayNowForm from "../PayNowForm";
-import { checkoutState, onlinePaymentsConfigured, simulatedPaymentsAvailable } from "@/lib/payments";
+import FpxBankList from "../FpxBankList";
+import { checkoutState, demoBankAvailable, onlinePaymentsConfigured, simulatedPaymentsAvailable } from "@/lib/payments";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +55,7 @@ export default async function DriverSessionPage({ searchParams }: { searchParams
   const state = context.paymentStatus === "PAID" ? "PAID" : await checkoutState(sessionToken);
   const online = onlinePaymentsConfigured();
   const simulated = simulatedPaymentsAvailable();
+  const demoBank = demoBankAvailable();
 
   return (
     <DriverShell>
@@ -86,6 +88,7 @@ export default async function DriverSessionPage({ searchParams }: { searchParams
               : !simulated && <p>Online payment is not available right now. Please contact the officer on site.</p>}
             {simulated && <>
               <p>Local demo: complete the prototype payment form. This does not unlock or release the physical clamp.</p>
+              {demoBank && <><h3 className="payment-subhead">FPX online banking (demo)</h3><FpxBankList /><h3 className="payment-subhead">Other simulation</h3></>}
               <SimulatedPaymentForm payer={{ name: context.payerName || "", phone: context.payerPhone || "", email: context.payerEmail || "" }} />
             </>}
           </>}

@@ -10,7 +10,7 @@ import { driverClientId, setDriverSession } from "@/lib/auth";
 import { tooManyAttempts } from "@/lib/rate-limit";
 import { hashToken, newToken } from "@/lib/crypto";
 import { appUrl } from "@/lib/format";
-import { checkoutContext, onlinePaymentsConfigured, recordCheckout, simulatedPaymentsAvailable, stripeClient } from "@/lib/payments";
+import { checkoutContext, demoBankAvailable, onlinePaymentsConfigured, recordCheckout, simulatedPaymentsAvailable, stripeClient } from "@/lib/payments";
 import { callStaffRpc, isMissingSupabaseRpc, isSupabaseDatabaseError } from "@/lib/supabase/rpc";
 import type { ActionState, DriverOutcome } from "@/lib/types";
 
@@ -152,5 +152,26 @@ export async function simulatedPaymentAction(_previous: ActionState, formData: F
     rethrowIfRedirect(error);
     if (error instanceof OpError) return { error: error.message };
     return { error: "The payment simulation could not be completed. Please try again." };
+  }
+}
+
+/** Demo bank only (see demoBankAvailable): Approve or Decline settles through the simulated path. */
+export async function demoBankAction(_previous: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    if (!demoBankAvailable()) return { error: "The demo bank is not available on this server." };
+    const verified = await openVerifiedDriver();
+    if (verified.kind !== "verified") return { error: "Your session has ended. Scan the clamp QR and enter your registration again." };
+    const decision = String(formData.get("decision") || "");
+    if (decision !== "approve" && decision !== "decline") return { error: "Choose Approve or Decline." };
+    const { sessionToken } = verified;
+    await commit((db) => {
+      if (decision === "approve") completeSimulatedPayment(db, sessionToken);
+      else failSimulatedPayment(db, sessionToken);
+    });
+    redirect(DRIVER_SESSION_PATH);
+  } catch (error) {
+    rethrowIfRedirect(error);
+    if (error instanceof OpError) return { error: error.message };
+    return { error: "The demo bank could not complete the payment. Please try again." };
   }
 }
