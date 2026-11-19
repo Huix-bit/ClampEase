@@ -928,23 +928,6 @@ export function acknowledgeAssistance(db: DatabaseShape, requestId: string, acto
   addLog(db, actorId, request.clampId, "ASSIST_ACKNOWLEDGED", "Staff acknowledged a driver assistance request.", now);
 }
 
-export function updateOfficerSettings(
-  db: DatabaseShape,
-  officerId: string,
-  input: { fullName: string; notifyTelegram: boolean; telegramNotificationsEnabled: boolean },
-  now = new Date(),
-) {
-  const profile = db.profiles.find((item) => item.id === officerId);
-  if (!profile) throw new OpError("Officer profile was not found.");
-  const fullName = cleanText(input.fullName);
-  if (fullName.length < 2 || fullName.length > 80) throw new OpError("Enter your name.");
-  profile.fullName = fullName;
-  profile.notifyTelegram = input.notifyTelegram;
-  profile.updatedAt = now.toISOString();
-  db.settings.telegramNotificationsEnabled = input.telegramNotificationsEnabled;
-  addLog(db, officerId, null, "PROFILE_UPDATED", `${fullName} updated account and notification settings.`, now);
-}
-
 export function publicProfile(profile: Profile) {
   const copy = { ...profile };
   delete copy.passwordHash;

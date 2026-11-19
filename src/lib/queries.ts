@@ -2,7 +2,7 @@ import "server-only";
 import { decryptToken, hashToken } from "@/lib/crypto";
 import { dataMode, read } from "@/lib/db/engine";
 import { activeFineTypes, allFineTypes, clampInventory, clampQrToken, currentDeployment, deployableClamps, localStaffDirectory, paymentBySessionToken, publicProfile } from "@/lib/db/logic";
-import { appUrl, formatDate } from "@/lib/format";
+import { appUrl } from "@/lib/format";
 import { normaliseRegistration } from "@/lib/registration";
 import { DEVICE_OFFLINE_MS } from "@/lib/types";
 import type {
@@ -337,52 +337,6 @@ export async function awaitingRemovalPayments() {
     .sort((a, b) => (a.paidAt || "").localeCompare(b.paidAt || "")));
 }
 
-export async function paymentDetail(id: string) {
-  const detail = await read((db) => {
-    const payment = db.payments.find((item) => item.id === id);
-    if (!payment) return null;
-    const row = paymentRow(db, payment);
-    if (!row) return null;
-    const vehicle = db.vehicleRecords.find((item) => item.id === payment.vehicleRecordId);
-    const receiptToken = payment.receiptTokenCiphertext ? decryptToken(payment.receiptTokenCiphertext) : null;
-    return {
-      row,
-      fineDescription: vehicle?.fineDescription ?? "",
-      payerName: payment.payerName,
-      payerPhone: payment.payerPhone,
-      payerEmail: payment.payerEmail,
-      expiresAt: payment.expiresAt,
-      receiptPath: receiptToken && payment.paymentStatus === "PAID" ? `/receipt/${receiptToken}` : null,
-    };
-  });
-  if (!detail || dataMode() !== "supabase") return detail;
-  let payerRows: Record<string, unknown>[] | null = null;
-  let receiptCiphertext: string | null = null;
-  try {
-    payerRows = await callStaffRpc<Record<string, unknown>[]>("payment_payer_details", { p_payment_id: id });
-  } catch (error) {
-    if (!isMissingSupabaseRpc(error) && !(error instanceof Error && error.message.includes("42501"))) {
-      throw error;
-    }
-  }
-  if (detail.row.paymentStatus === "PAID") {
-    try {
-      receiptCiphertext = await callStaffRpc<string | null>("admin_payment_receipt_ciphertext", { p_payment_id: id });
-    } catch (error) {
-      if (!isMissingSupabaseRpc(error)) throw error;
-    }
-  }
-  const payer = payerRows?.[0];
-  const receiptToken = receiptCiphertext ? decryptToken(receiptCiphertext) : null;
-  return {
-    ...detail,
-    payerName: payer?.payer_name ? String(payer.payer_name) : null,
-    payerPhone: payer?.payer_phone ? String(payer.payer_phone) : null,
-    payerEmail: payer?.payer_email ? String(payer.payer_email) : null,
-    receiptPath: receiptToken ? `/receipt/${receiptToken}` : null,
-  };
-}
-
 export async function alertDirectory(params: { q?: string; status?: string; type?: string; page?: string }) {
   return read((db) => {
     let rows = db.tamperAlerts.map((alert) => alertRow(db, alert));
@@ -392,20 +346,6 @@ export async function alertDirectory(params: { q?: string; status?: string; type
     if (query) rows = rows.filter((row) => searchable(row.clampCode, query) || searchable(row.description, query) || searchable(row.id, query));
     rows.sort((a, b) => b.detectedAt.localeCompare(a.detectedAt));
     return paginate(rows, params.page);
-  });
-}
-
-export async function alertDetail(id: string) {
-  return read((db) => {
-    const alert = db.tamperAlerts.find((item) => item.id === id);
-    if (!alert) return null;
-    const clamp = db.clamps.find((item) => item.id === alert.clampId);
-    return {
-      alert,
-      clampCode: clamp?.clampCode ?? "Unknown",
-      clampId: alert.clampId,
-      acknowledgedByName: officerName(db, alert.acknowledgedBy),
-    };
   });
 }
 
@@ -443,17 +383,6 @@ export async function activityDirectory(params: { q?: string; action?: string; p
     const actions = [...new Set(db.activityLogs.map((entry) => entry.action))].sort();
     return { ...paginate(rows, params.page, 30), actions };
   });
-}
-
-export async function officerById(id: string) {
-  return read((db) => {
-    const profile = db.profiles.find((item) => item.id === id);
-    return profile ? publicProfile(profile) : null;
-  });
-}
-
-export async function officerByEmail(email: string) {
-  return read((db) => db.profiles.find((profile) => profile.email.toLowerCase() === email.toLowerCase()) ?? null);
 }
 
 export async function settingsSnapshot(officerId: string) {
@@ -560,10 +489,6 @@ export async function receiptByToken(receiptToken: string): Promise<ReceiptView 
       payerName: payment.payerName,
     };
   });
-}
-
-export function deploymentDateLabel(value: string | null) {
-  return formatDate(value);
 }
 
 export type { ClampStatus, PaymentStatus, AlertStatus, AlertType, Profile, VehicleRecord };
