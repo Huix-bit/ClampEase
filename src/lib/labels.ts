@@ -1,13 +1,4 @@
-import type { AlertType, ClampStatus, PaymentMethod, PaymentStatus, StaffRole } from "@/lib/types";
-
-export const PAYMENT_SUCCESS_MESSAGE =
-  "Your payment has been received successfully. Please wait for the officer to verify your payment and manually remove the wheel clamp.";
-
-export const PLATE_MISMATCH_MESSAGE =
-  "The vehicle registration number does not match our records. Please check and try again.";
-
-export const VERIFY_DESCRIPTION =
-  "Please enter your vehicle registration number to view the fine details associated with this wheel clamp.";
+import type { AlertType, ClampStatus, PaymentMethod, PaymentStatus } from "@/lib/types";
 
 export function clampStatusLabel(status: ClampStatus) {
   switch (status) {
@@ -57,10 +48,6 @@ export function paymentMethodLabel(method: PaymentMethod | null, simulated: bool
   if (method === "DUITNOW_QR") return "DuitNow QR";
   if (method === "CARD") return "Credit or debit card";
   return "—";
-}
-
-export function roleLabel(role: StaffRole) {
-  return role === "ADMIN" ? "Administrator" : "Officer";
 }
 
 export function actionLabel(action: string) {

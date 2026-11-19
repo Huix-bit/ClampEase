@@ -177,10 +177,6 @@ export async function readDriverSession(): Promise<{ paymentId: string; sessionT
   return { paymentId: payload.sub, sessionToken, registration: payload.vr };
 }
 
-export async function clearDriverSession() {
-  (await cookies()).delete(DRIVER_SESSION_COOKIE);
-}
-
 /**
  * Stable per-browser id for driver attempt limits. Random, HttpOnly, and only ever
  * sent to the database hashed. Clearing it does not escape the per-IP limit.

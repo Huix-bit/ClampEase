@@ -23,18 +23,6 @@ export function profileFromRow(row: Row): Profile {
   };
 }
 
-export function profileToRow(profile: Profile) {
-  return {
-    id: profile.id,
-    full_name: profile.fullName,
-    email: profile.email,
-    role: profile.role,
-    notify_telegram: profile.notifyTelegram,
-    created_at: profile.createdAt,
-    updated_at: profile.updatedAt,
-  };
-}
-
 export function clampFromRow(row: Row): Clamp {
   return {
     id: String(row.id),
@@ -64,19 +52,6 @@ export function assistanceFromRow(row: Row): AssistanceRequest {
     requestedAt: String(row.requested_at),
     acknowledgedBy: text(row.acknowledged_by),
     acknowledgedAt: text(row.acknowledged_at),
-  };
-}
-
-export function clampToRow(clamp: Clamp) {
-  return {
-    id: clamp.id,
-    clamp_code: clamp.clampCode,
-    status: clamp.status,
-    device_id: clamp.deviceId,
-    released_by: clamp.releasedBy,
-    released_at: clamp.releasedAt,
-    created_at: clamp.createdAt,
-    updated_at: clamp.updatedAt,
   };
 }
 
@@ -111,23 +86,6 @@ export function fineTypeFromRow(row: Row): FineType {
   };
 }
 
-export function vehicleToRow(record: VehicleRecord) {
-  return {
-    id: record.id,
-    clamp_id: record.clampId,
-    vehicle_registration: record.vehicleRegistration,
-    vehicle_registration_normalized: record.vehicleRegistrationNormalized,
-    vehicle_details: record.vehicleDetails,
-    fine_description: record.fineDescription,
-    fine_amount: record.fineAmount,
-    deployment_date: record.deploymentDate,
-    officer_id: record.officerId,
-    fine_type_id: record.fineTypeId ?? null,
-    created_at: record.createdAt,
-    updated_at: record.updatedAt,
-  };
-}
-
 export function paymentFromRow(row: Row): Payment {
   return {
     id: String(row.id),
@@ -156,33 +114,6 @@ export function paymentFromRow(row: Row): Payment {
   };
 }
 
-export function paymentToRow(payment: Payment) {
-  return {
-    id: payment.id,
-    clamp_id: payment.clampId,
-    vehicle_record_id: payment.vehicleRecordId,
-    payment_reference: payment.paymentReference,
-    session_token_hash: payment.sessionTokenHash,
-    token_ciphertext: payment.tokenCiphertext,
-    receipt_number: payment.receiptNumber,
-    receipt_token_hash: payment.receiptTokenHash,
-    receipt_token_ciphertext: payment.receiptTokenCiphertext,
-    amount: payment.amount,
-    payment_status: payment.paymentStatus,
-    payment_method: payment.paymentMethod,
-    payer_name: payment.payerName,
-    payer_phone: payment.payerPhone,
-    payer_email: payment.payerEmail,
-    simulated: payment.simulated,
-    failed_attempts: payment.failedAttempts,
-    locked_until: payment.lockedUntil,
-    verification_lock_level: payment.verificationLockLevel ?? 0,
-    expires_at: payment.expiresAt,
-    paid_at: payment.paidAt,
-    created_at: payment.createdAt,
-  };
-}
-
 export function alertFromRow(row: Row): TamperAlert {
   return {
     id: String(row.id),
@@ -199,22 +130,6 @@ export function alertFromRow(row: Row): TamperAlert {
   };
 }
 
-export function alertToRow(alert: TamperAlert) {
-  return {
-    id: alert.id,
-    clamp_id: alert.clampId,
-    alert_type: alert.alertType,
-    description: alert.description,
-    alert_status: alert.alertStatus,
-    source: alert.source,
-    telegram_notified: alert.telegramNotified,
-    telegram_error: alert.telegramError,
-    detected_at: alert.detectedAt,
-    acknowledged_by: alert.acknowledgedBy,
-    acknowledged_at: alert.acknowledgedAt,
-  };
-}
-
 export function logFromRow(row: Row): ActivityLog {
   return {
     id: String(row.id),
@@ -223,17 +138,6 @@ export function logFromRow(row: Row): ActivityLog {
     action: String(row.action),
     description: String(row.description),
     createdAt: String(row.created_at),
-  };
-}
-
-export function logToRow(entry: ActivityLog) {
-  return {
-    id: entry.id,
-    user_id: entry.userId,
-    clamp_id: entry.clampId,
-    action: entry.action,
-    description: entry.description,
-    created_at: entry.createdAt,
   };
 }
 

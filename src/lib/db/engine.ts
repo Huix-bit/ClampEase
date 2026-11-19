@@ -152,8 +152,4 @@ export async function read<T>(project: (db: DatabaseShape) => T) {
   return enqueue(async () => project(structuredClone(await load())));
 }
 
-export function localDemoMode() {
-  return dataMode() === "local";
-}
-
 export { emptyDatabase };
