@@ -90,7 +90,4 @@ export function demoBankAvailable() {
 }
 
 /** FPX bank names for the demo list (plain text). Every choice opens the same fictional demo bank. */
-export const DEMO_FPX_BANKS = [
-  "Affin Bank", "Alliance Bank", "AmBank", "Bank Islam", "Bank Muamalat", "Bank Rakyat", "BSN",
-  "CIMB Bank", "Hong Leong Bank", "HSBC Bank", "Maybank", "Public Bank", "RHB Bank", "UOB Bank",
-] as const;
+export { DEMO_FPX_BANKS } from "@/lib/demo-bank";
