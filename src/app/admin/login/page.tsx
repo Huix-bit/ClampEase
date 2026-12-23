@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { LockKeyhole, ShieldCheck } from "lucide-react";
+import { LockKeyhole } from "lucide-react";
+import BrandLogo from "@/app/BrandLogo";
 import { isSupabaseAuthConfigured } from "@/lib/supabase/config";
 import {
   ADMIN_SIGNUP_PATH,
@@ -38,7 +39,7 @@ export default async function AdminLoginPage({
   return (
     <main className="login-page">
       <header className="driver-header">
-        <Link className="brand" href="/"><span className="brand-mark"><ShieldCheck size={19} /></span>ClampEase</Link>
+        <Link className="brand" href="/" aria-label="ClampEase home"><BrandLogo priority /></Link>
         <span>Officer access</span>
       </header>
       <section className="login-content">

@@ -92,15 +92,16 @@ kbd {
   letter-spacing: -0.4px;
 }
 
-.brand-mark {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  place-items: center;
-  border-radius: var(--radius-sm);
-  background: var(--color-primary);
-  color: var(--color-on-primary);
+/* Official logo (BrandLogo). Only the height is set, so the image keeps its proportions. */
+.brand-logo {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: 36px;
 }
+
+.brand { flex-shrink: 0; border-radius: var(--radius-sm); }
+.driver-header .brand-logo { height: 34px; }
 
 .eyebrow {
   margin: 0 0 14px;
@@ -1626,6 +1627,11 @@ button:focus-visible {
   .brand {
     font-size: 16px;
   }
+
+  .brand-logo,
+  .driver-header .brand-logo {
+    height: 30px;
+  }
 }
 .staff-actions {
   display: flex;
@@ -1687,6 +1693,12 @@ button:focus-visible {
 .demo-bank-decline { background: #fff; color: #222; }
 .demo-bank-error { flex-basis: 100%; margin: 0; color: #8a1c1c; font: 13px system-ui, sans-serif; }
 .demo-bank-cancel { display: inline-block; margin-top: 18px; color: #555; font: 13px system-ui, sans-serif; }
+.demo-bank-identity { display: flex; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid #ddd; }
+.demo-bank-badge { display: grid; place-items: center; flex: 0 0 48px; height: 48px; border: 2px solid #222; background: #fff; color: #222; font: 800 15px/1 system-ui, sans-serif; letter-spacing: 0.04em; }
+.demo-bank-identity .demo-bank-name { color: #222; font-size: 17px; font-weight: 700; letter-spacing: 0.02em; text-transform: none; }
+.demo-bank-sub { margin: 2px 0 0; color: #666; font: 12px system-ui, sans-serif; }
+.demo-bank-heading { margin: 0 0 4px; color: #666; font: 600 12px system-ui, sans-serif; letter-spacing: 0.08em; text-transform: uppercase; }
+.demo-bank-note { margin: 0 0 18px; padding: 10px 12px; background: #f6f6f4; border-left: 3px solid #222; color: #444; font: 13px/1.45 system-ui, sans-serif; }
 
 /* ==========================================================================
    Driver payment portal. Scoped to .driver-portal because the staff login and
@@ -2062,6 +2074,9 @@ button:focus-visible {
 .staff-nav ul { margin: 0; padding: 0; list-style: none; }
 .staff-nav > ul { display: grid; gap: var(--spacing-xxs); }
 .staff-nav-role {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
   margin: 0 0 var(--spacing-sm);
   padding: 0 var(--spacing-sm);
   color: var(--color-mute);
@@ -2071,6 +2086,7 @@ button:focus-visible {
   line-height: var(--leading-mono-eyebrow);
   text-transform: uppercase;
 }
+.staff-nav-role .brand-logo { height: 24px; flex-shrink: 0; }
 .staff-nav-link,
 .staff-nav-group-toggle {
   display: flex;

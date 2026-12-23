@@ -6,12 +6,12 @@ import { startDemoBankAction } from "@/lib/actions/driver";
 import { submitWithoutReset } from "@/lib/form-submit";
 
 /** Demo mode: payer details + FPX bank picker (names only). Every choice opens the fictional demo bank. */
-export default function FpxBankList({ banks, payer }: { banks: readonly string[]; payer: { name: string; phone: string; email: string } }) {
+export default function FpxBankList({ banks, payer, initialBank = 0 }: { banks: readonly string[]; payer: { name: string; phone: string; email: string }; initialBank?: number }) {
   const [state, formAction, pending] = useActionState(startDemoBankAction, {});
   // Controlled fields: React 19 resets uncontrolled fields after a form action, which
   // cleared the payer's typed details whenever the server rejected them.
   const [details, setDetails] = useState({ fullName: payer.name, phone: payer.phone, email: payer.email });
-  const [bank, setBank] = useState(0);
+  const [bank, setBank] = useState(initialBank);
   const setField = (key: keyof typeof details) => (event: React.ChangeEvent<HTMLInputElement>) =>
     setDetails((current) => ({ ...current, [key]: event.target.value }));
   return (

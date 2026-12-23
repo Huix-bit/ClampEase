@@ -1,7 +1,8 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { KeyRound, ShieldCheck } from "lucide-react";
+import { KeyRound } from "lucide-react";
+import BrandLogo from "@/app/BrandLogo";
 import { MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
 import { PASSWORD_SETUP_COOKIE, passwordSetupTokenMatches } from "@/lib/session";
 import { isSupabaseAuthConfigured } from "@/lib/supabase/config";
@@ -31,7 +32,7 @@ export default async function SetPasswordPage() {
   return (
     <main className="login-page">
       <header className="driver-header">
-        <Link className="brand" href="/"><span className="brand-mark"><ShieldCheck size={19} /></span>ClampEase</Link>
+        <Link className="brand" href="/" aria-label="ClampEase home"><BrandLogo priority /></Link>
         <span>Officer access</span>
       </header>
       <section className="login-content">

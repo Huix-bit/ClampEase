@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useId, useState } from "react";
 import { ChevronDown, Menu, X } from "lucide-react";
+import BrandLogo from "@/app/BrandLogo";
 
 export type NavItem = { key: string; label: string; href: string };
 export type NavEntry = { key: string; label: string; href?: string; children?: NavItem[] };
@@ -64,7 +65,7 @@ export default function StaffSidebar({ entries, active, roleLabel }: { entries: 
         <span>Menu</span>
       </button>
       <nav id={menuId} className="staff-nav" aria-label={`${roleLabel} navigation`}>
-        <p className="staff-nav-role">{roleLabel} portal</p>
+        <p className="staff-nav-role"><BrandLogo variant="emblem" /><span>{roleLabel} portal</span></p>
         <ul>
           {entries.map((entry) => {
             if (!entry.children) return entry.href ? link({ key: entry.key, label: entry.label, href: entry.href }) : null;
