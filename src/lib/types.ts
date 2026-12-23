@@ -330,6 +330,8 @@ export interface VehicleRow {
   deploymentDate: string;
   paymentStatus: PaymentStatus | null;
   clampStatus: ClampStatus;
+  /** The clamp's status while this record is its presented deployment, else RELEASED. */
+  deploymentStatus: ClampStatus;
 }
 
 export interface PaymentRow {

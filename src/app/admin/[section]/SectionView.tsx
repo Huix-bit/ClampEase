@@ -7,6 +7,7 @@ import { approveStaffAction, revokeStaffAction } from "@/lib/actions/staff";
 import { formatDate, formatDateTime, formatRM } from "@/lib/format";
 import { actionLabel, alertTypeLabel } from "@/lib/labels";
 import AlertsAutoRefresh from "./AlertsAutoRefresh";
+import AutoSubmitSelect from "./AutoSubmitSelect";
 import { acknowledgeAlertAction, acknowledgeAssistanceAction, confirmPhysicalRemovalAction } from "@/lib/actions/operations";
 import AdminNavigation, { ADMIN_ONLY_SECTIONS, AdminSubNavigation, sectionPath } from "../AdminNavigation";
 
@@ -47,20 +48,20 @@ function SearchForm({ section, value, status, sort }: { section: string; value: 
       <input id="directory-query" type="search" name="q" defaultValue={value} placeholder="Search records" />
       {section === "clamps" && <>
         <label className="visually-hidden" htmlFor="clamp-status">Filter clamp status</label>
-        <select id="clamp-status" name="status" defaultValue={status || "ALL"}>
+        <AutoSubmitSelect id="clamp-status" name="status" defaultValue={status || "ALL"}>
           <option value="ALL">All statuses</option>
           <option value="AVAILABLE">Available</option>
           <option value="LOCKED">Locked</option>
           <option value="PAID_AWAITING_REMOVAL">Awaiting removal</option>
           <option value="RELEASED">Released</option>
-        </select>
+        </AutoSubmitSelect>
         <label className="visually-hidden" htmlFor="clamp-sort">Sort clamps</label>
-        <select id="clamp-sort" name="sort" defaultValue={sort || "deployed_desc"}>
+        <AutoSubmitSelect id="clamp-sort" name="sort" defaultValue={sort || "deployed_desc"}>
           <option value="deployed_desc">Newest deployment</option>
           <option value="deployed_asc">Oldest deployment</option>
           <option value="code_asc">Clamp ID</option>
           <option value="amount_desc">Fine amount</option>
-        </select>
+        </AutoSubmitSelect>
       </>}
       <button type="submit" aria-label="Search"><Search size={16} /></button>
     </form>
@@ -92,9 +93,9 @@ export async function AdminSectionView({ section, query }: { section: string; qu
   let content;
   if (section === "clamps") {
     const result = await clampDirectory({ q, status: query.status, sort: query.sort, page: query.page });
-    const vehicles = await vehicleDirectory({ q, status: query.status, page: query.vpage });
+    const vehicles = await vehicleDirectory({ q, status: query.status, sort: query.sort, page: query.vpage });
     const clampTable = result.rows.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Clamp ID</th><th>Status</th><th>Vehicle</th><th>Fine</th><th>Payment</th><th>Officer</th></tr></thead><tbody>{result.rows.map((row) => <tr key={row.id}><td className="code-cell"><Link className="record-link" href={`/admin/clamps/${row.id}`}>{row.clampCode}</Link></td><td><span className="status-pill">{row.status.replaceAll("_", " ")}</span></td><td>{row.vehicleRegistration || "—"}</td><td>{row.fineAmount === null ? "—" : formatRM(row.fineAmount)}</td><td>{row.paymentStatus || "—"}</td><td>{row.officerName || "—"}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Clamp ID", "Status", "Vehicle", "Fine", "Payment", "Officer"]} />;
-    const vehicleTable = vehicles.rows.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Registration</th><th>Vehicle</th><th>Clamp</th><th>Fine description</th><th>Amount</th><th>Deployment</th><th>Status</th></tr></thead><tbody>{vehicles.rows.map((row) => <tr key={row.id}><td><Link className="record-link" href={`/admin/vehicles/${row.id}`}>{row.vehicleRegistration}</Link></td><td>{row.vehicleDetails || "—"}</td><td className="code-cell">{row.clampCode}</td><td>{row.fineDescription}</td><td>{formatRM(row.fineAmount)}</td><td>{formatDate(row.deploymentDate)}</td><td>{row.paymentStatus || row.clampStatus}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Registration", "Vehicle", "Clamp", "Fine description", "Amount", "Deployment", "Status"]} />;
+    const vehicleTable = vehicles.rows.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Registration</th><th>Vehicle</th><th>Clamp</th><th>Fine description</th><th>Amount</th><th>Deployment</th><th>Status</th><th>Payment</th></tr></thead><tbody>{vehicles.rows.map((row) => <tr key={row.id}><td><Link className="record-link" href={`/admin/vehicles/${row.id}`}>{row.vehicleRegistration}</Link></td><td>{row.vehicleDetails || "—"}</td><td className="code-cell">{row.clampCode}</td><td>{row.fineDescription}</td><td>{formatRM(row.fineAmount)}</td><td>{formatDate(row.deploymentDate)}</td><td><span className="status-pill">{row.deploymentStatus.replaceAll("_", " ")}</span></td><td>{row.paymentStatus || "—"}</td></tr>)}</tbody></table></div> : <EmptyTable columns={["Registration", "Vehicle", "Clamp", "Fine description", "Amount", "Deployment", "Status", "Payment"]} />;
     content = <>{clampTable}<h2 id="vehicles" className="subsection-heading">Vehicle records</h2>{vehicleTable}</>;
   } else if (section === "payments") {
     const [result, awaiting, refunds] = await Promise.all([paymentDirectory({ q, status: query.status, page: query.page }), awaitingRemovalPayments(), officer.role === "ADMIN" ? refundReviewLogs() : Promise.resolve([])]);
