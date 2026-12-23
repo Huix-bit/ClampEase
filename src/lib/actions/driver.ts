@@ -12,6 +12,7 @@ import { sendDeviceTelegram } from "@/lib/telegram";
 import { tooManyAttempts } from "@/lib/rate-limit";
 import { hashToken, newToken } from "@/lib/crypto";
 import { appUrl } from "@/lib/format";
+import { demoBankChoice } from "@/lib/demo-bank";
 import { checkoutContext, demoBankAvailable, onlinePaymentsConfigured, recordCheckout, simulatedPaymentsAvailable, stripeClient } from "@/lib/payments";
 import { callStaffRpc, isMissingSupabaseRpc, isSupabaseDatabaseError } from "@/lib/supabase/rpc";
 import type { ActionState, DriverOutcome } from "@/lib/types";
@@ -211,19 +212,21 @@ export async function simulatedPaymentAction(_previous: ActionState, formData: F
   }
 }
 
-/** Demo bank only: saves the payer's name and phone, then opens the fictional bank. */
+/** Demo bank only: saves the payer's name and phone, then opens the fictional bank for the chosen bank name. */
 export async function startDemoBankAction(_previous: ActionState, formData: FormData): Promise<ActionState> {
   try {
     if (!demoBankAvailable()) return { error: "The demo bank is not available on this server." };
     const verified = await openVerifiedDriver();
     if (verified.kind !== "verified") return { error: "Your session has ended. Scan the clamp QR and enter your registration again." };
+    const bank = demoBankChoice(formData.get("bank"));
+    if (bank === null) return { error: "Choose your bank." };
     const { sessionToken } = verified;
     await commit((db) => savePayer(db, sessionToken, {
       fullName: String(formData.get("fullName") || ""),
       phone: String(formData.get("phone") || ""),
       email: String(formData.get("email") || ""),
     }));
-    redirect("/pay/demo-bank");
+    redirect(`/pay/demo-bank?bank=${bank}`);
   } catch (error) {
     rethrowIfRedirect(error);
     if (error instanceof OpError) return { error: error.message };
@@ -231,7 +234,12 @@ export async function startDemoBankAction(_previous: ActionState, formData: Form
   }
 }
 
-/** Demo bank only (see demoBankAvailable): Approve or Decline settles through the simulated path. */
+/**
+ * Demo bank only (see demoBankAvailable): Approve or Decline settles through the simulated
+ * path, which re-checks the session, clamp and payment state on the server. Approve leaves
+ * the clamp PAID_AWAITING_REMOVAL; Decline records a failed attempt (nothing charged) and
+ * returns to the fine page with the payer's saved details and bank choice.
+ */
 export async function demoBankAction(_previous: ActionState, formData: FormData): Promise<ActionState> {
   try {
     if (!demoBankAvailable()) return { error: "The demo bank is not available on this server." };
@@ -239,14 +247,17 @@ export async function demoBankAction(_previous: ActionState, formData: FormData)
     if (verified.kind !== "verified") return { error: "Your session has ended. Scan the clamp QR and enter your registration again." };
     const decision = String(formData.get("decision") || "");
     if (decision !== "approve" && decision !== "decline") return { error: "Choose Approve or Decline." };
+    const bank = demoBankChoice(formData.get("bank"));
     const { sessionToken } = verified;
     await commit((db) => {
       if (decision === "approve") completeSimulatedPayment(db, sessionToken);
       else failSimulatedPayment(db, sessionToken);
     });
-    redirect(DRIVER_SESSION_PATH);
+    redirect(decision === "approve" ? DRIVER_SESSION_PATH : `${DRIVER_SESSION_PATH}?checkout=declined${bank === null ? "" : `&bank=${bank}`}`);
   } catch (error) {
     rethrowIfRedirect(error);
+    // A repeated click or a resubmitted page after success: show the confirmation, never a second payment.
+    if (error instanceof OpError && error.code === "ALREADY_PAID") redirect(DRIVER_SESSION_PATH);
     if (error instanceof OpError) return { error: error.message };
     return { error: "The demo bank could not complete the payment. Please try again." };
   }

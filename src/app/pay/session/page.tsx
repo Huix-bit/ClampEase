@@ -15,6 +15,7 @@ import PayNowForm from "../PayNowForm";
 import FpxBankList from "../FpxBankList";
 import CheckoutStatusPoller from "./return/CheckoutStatusPoller";
 import { checkoutState, DEMO_FPX_BANKS, demoBankAvailable, onlinePaymentsConfigured, simulatedPaymentsAvailable } from "@/lib/payments";
+import { demoBankChoice } from "@/lib/demo-bank";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Your fine | ClampEase" };
@@ -22,8 +23,8 @@ export const metadata: Metadata = { title: "Your fine | ClampEase" };
 const findAgain = <Link className="action-link" href="/pay">Find my fine</Link>;
 
 /** The plate-matched session held in this browser's cookie, scoped to one deployment. */
-export default async function DriverSessionPage({ searchParams }: { searchParams: Promise<{ checkout?: string }> }) {
-  const { checkout } = await searchParams;
+export default async function DriverSessionPage({ searchParams }: { searchParams: Promise<{ checkout?: string; bank?: string }> }) {
+  const { checkout, bank } = await searchParams;
   let result: Awaited<ReturnType<typeof openVerifiedDriver>>;
   try {
     result = await openVerifiedDriver();
@@ -75,6 +76,7 @@ export default async function DriverSessionPage({ searchParams }: { searchParams
   const demoBank = demoBankAvailable();
   const payer = { name: context.payerName || "", phone: context.payerPhone || "", email: context.payerEmail || "" };
   const payable = context.clampStatus === "LOCKED";
+  const declined = checkout === "declined" && state === "FAILED";
   const retry = state === "FAILED" || checkout === "cancelled";
   const summary = (
     <FineSummary amount={context.fineAmount} paymentReference={context.paymentReference} paid={paid} details={{
@@ -109,7 +111,10 @@ export default async function DriverSessionPage({ searchParams }: { searchParams
       {payable && checkout === "cancelled" && state !== "PROCESSING" && (
         <PaymentStatus tone="warning" title="Payment cancelled"><p>You have not been charged. You can try again when you are ready.</p></PaymentStatus>
       )}
-      {payable && state === "FAILED" && checkout !== "cancelled" && (
+      {payable && declined && (
+        <PaymentStatus tone="error" title="Payment not charged"><p>The bank declined this simulated payment, so nothing was charged. Your details are kept; choose a bank to try again.</p></PaymentStatus>
+      )}
+      {payable && state === "FAILED" && checkout !== "cancelled" && !declined && (
         <PaymentStatus tone="error" title="Your last payment did not go through"><p>You have not been charged for that attempt. Please try again.</p></PaymentStatus>
       )}
 
@@ -136,7 +141,7 @@ export default async function DriverSessionPage({ searchParams }: { searchParams
             <p className="demo-pill">Local demo · no real money</p>
             {demoBank ? <>
               <p className="demo-payment-intro">Pick a bank to simulate FPX. This does not unlock or release the physical clamp.</p>
-              <FpxBankList banks={DEMO_FPX_BANKS} payer={payer} />
+              <FpxBankList banks={DEMO_FPX_BANKS} payer={payer} initialBank={demoBankChoice(bank) ?? 0} />
             </> : <>
               <p className="demo-payment-intro">Complete the simulated payment form. This does not unlock or release the physical clamp.</p>
               <SimulatedPaymentForm payer={payer} />
