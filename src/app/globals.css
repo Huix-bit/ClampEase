@@ -1693,6 +1693,12 @@ button:focus-visible {
 .demo-bank-decline { background: #fff; color: #222; }
 .demo-bank-error { flex-basis: 100%; margin: 0; color: #8a1c1c; font: 13px system-ui, sans-serif; }
 .demo-bank-cancel { display: inline-block; margin-top: 18px; color: #555; font: 13px system-ui, sans-serif; }
+.demo-bank-identity { display: flex; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid #ddd; }
+.demo-bank-badge { display: grid; place-items: center; flex: 0 0 48px; height: 48px; border: 2px solid #222; background: #fff; color: #222; font: 800 15px/1 system-ui, sans-serif; letter-spacing: 0.04em; }
+.demo-bank-identity .demo-bank-name { color: #222; font-size: 17px; font-weight: 700; letter-spacing: 0.02em; text-transform: none; }
+.demo-bank-sub { margin: 2px 0 0; color: #666; font: 12px system-ui, sans-serif; }
+.demo-bank-heading { margin: 0 0 4px; color: #666; font: 600 12px system-ui, sans-serif; letter-spacing: 0.08em; text-transform: uppercase; }
+.demo-bank-note { margin: 0 0 18px; padding: 10px 12px; background: #f6f6f4; border-left: 3px solid #222; color: #444; font: 13px/1.45 system-ui, sans-serif; }
 
 /* ==========================================================================
    Driver payment portal. Scoped to .driver-portal because the staff login and

@@ -496,7 +496,8 @@ describe("E2E Medium 2: driver Seek for Help", () => {
     const sql = migration024();
     assert.match(sql, /create table clampease_private\.driver_assistance_limits/);
     assert.match(sql, /revoke all on table clampease_private\.driver_assistance_limits from public, anon, authenticated, service_role;/);
-    assert.match(sql, /if v_requests > case when v_key like 'c:%' then 3 else 10 end then/);
+    // Parenthesised since 8ccf030: PL/pgSQL ends an IF condition at the first THEN outside parentheses.
+    assert.match(sql, /if v_requests > \(case when v_key like 'c:%' then 3 else 10 end\) then/);
     assert.match(sql, /\(a\.status = 'OPEN' and a\.requested_at > pg_catalog\.now\(\) - interval '10 minutes'\)/);
     assert.match(sql, /or a\.requested_at > pg_catalog\.now\(\) - interval '60 seconds'/);
     assert.match(sql, /v_deployment := clampease_private\.current_deployment_summary\(v_clamp_id\);/);
@@ -547,5 +548,101 @@ describe("E2E minor fixes", () => {
     assert.equal(nav.match(/label: "Inventory"/g)?.length, 1, "Inventory names only the ADMIN inventory page");
     assert.match(source("globals.css"), /\.data-table \.code-cell \{ white-space: nowrap; \}/);
     assert.match(source("admin", "dashboard", "page.tsx"), /<td className="code-cell">\{device\.clampCode\}<\/td>/);
+  });
+});
+
+describe("Demo bank (simulated FPX): selected bank, approve, decline, cancel", () => {
+  const demoBank = require(path.join(build, "demo-bank.cjs"));
+  function lockedWithPayer(plate = "TST 3001") {
+    const fixture = setup();
+    deploy(fixture.db, fixture.clampId, plate, 0);
+    logic.recordLock(fixture.db, fixture.clampId, OFFICER, "officer", at(1));
+    const payment = logic.paymentForVehicle(fixture.db, logic.latestVehicle(fixture.db, fixture.clampId).id);
+    const token = crypto.newToken();
+    payment.sessionTokenHash = crypto.hashToken(token);
+    logic.savePayer(fixture.db, token, { fullName: "Test Driver", phone: "0123456789", email: "driver@example.test" }, at(2));
+    return { ...fixture, payment, token };
+  }
+
+  test("only listed banks are accepted; the page shows the chosen bank as text", () => {
+    assert.equal(demoBank.DEMO_FPX_BANKS.length, 14);
+    demoBank.DEMO_FPX_BANKS.forEach((name, index) => {
+      assert.equal(demoBank.demoBankChoice(String(index)), index, name);
+      assert.match(demoBank.demoBankInitials(name), /^[A-Z]{2,4}$/, `${name} has a text badge`);
+    });
+    for (const bad of ["14", "-1", "1.5", "Maybank", "", "999", undefined, null, 3]) assert.equal(demoBank.demoBankChoice(bad), null, String(bad));
+    assert.equal(demoBank.demoBankInitials("Hong Leong Bank"), "HL");
+    assert.equal(demoBank.demoBankInitials("CIMB Bank"), "CIMB");
+    assert.equal(demoBank.demoBankInitials("Maybank"), "MAY");
+  });
+
+  test("approve: PAID with a receipt, clamp stays PAID_AWAITING_REMOVAL, a second approval cannot pay again", () => {
+    const { db, token, payment, clamp } = lockedWithPayer();
+    logic.completeSimulatedPayment(db, token, at(3));
+    assert.equal(payment.paymentStatus, "PAID");
+    assert.equal(payment.simulated, true);
+    assert.ok(payment.receiptTokenHash && payment.receiptNumber, "receipt issued");
+    assert.equal(clamp().status, "PAID_AWAITING_REMOVAL", "payment never releases the clamp");
+    const receipt = payment.receiptNumber;
+    for (const repeat of [() => logic.completeSimulatedPayment(db, token, at(4)), () => logic.failSimulatedPayment(db, token, at(4))]) {
+      assert.throws(repeat, (error) => error.code === "ALREADY_PAID");
+    }
+    assert.equal(payment.receiptNumber, receipt, "no second receipt");
+    assert.equal(db.payments.filter((item) => item.paymentStatus === "PAID").length, 1);
+    assert.equal(db.activityLogs.filter((log) => log.action === "PAYMENT_PAID").length, 1);
+  });
+
+  test("decline: nothing charged, clamp stays LOCKED, payer kept, and the driver can pay afterwards", () => {
+    const { db, token, payment, clamp } = lockedWithPayer();
+    logic.failSimulatedPayment(db, token, at(3));
+    assert.equal(payment.paymentStatus, "FAILED");
+    assert.equal(payment.paidAt, null);
+    assert.equal(payment.receiptTokenHash ?? null, null, "no receipt for a declined payment");
+    assert.equal(clamp().status, "LOCKED");
+    assert.deepEqual([payment.payerName, payment.payerPhone, payment.payerEmail], ["Test Driver", "0123456789", "driver@example.test"]);
+    logic.completeSimulatedPayment(db, token, at(5));
+    assert.equal(payment.paymentStatus, "PAID");
+    assert.equal(clamp().status, "PAID_AWAITING_REMOVAL");
+  });
+
+  test("invalid or expired sessions cannot pay", () => {
+    const { db, payment } = lockedWithPayer();
+    assert.throws(() => logic.completeSimulatedPayment(db, crypto.newToken(), at(3)), /invalid or has expired/);
+    const { db: db2, token: token2, payment: payment2 } = lockedWithPayer("TST 3002");
+    assert.throws(() => logic.completeSimulatedPayment(db2, token2, at(15 * 24 * 60)), /expired/i);
+    assert.notEqual(payment2.paymentStatus, "PAID");
+    assert.equal(payment.paymentStatus, "PENDING");
+  });
+
+  test("page: local demo only, simulation disclosure, bank/reference/amount/payer, no credential fields", () => {
+    const page = source("pay", "demo-bank", "page.tsx");
+    assert.match(page, /if \(!demoBankAvailable\(\)\) notFound\(\);/);
+    assert.match(libSource("payments.ts"), /return simulatedPaymentsAvailable\(\) && process\.env\.VERCEL_ENV !== "production";/);
+    assert.match(page, /SIMULATION – NO REAL MONEY/);
+    assert.match(page, /demoBankChoice\(\(await searchParams\)\.bank\)/);
+    assert.match(page, /if \(bank === null\) redirect\("\/pay\/session"\);/, "unknown bank never opens the page");
+    assert.match(page, /context\.paymentStatus === "PAID" \|\| context\.clampStatus !== "LOCKED"/, "paid or unlocked sessions go back to the fine page");
+    for (const field of ["bankName", "context.paymentReference", "formatRM(context.fineAmount)", "context.payerName", "context.payerPhone", "context.clampCode"]) {
+      assert.ok(page.includes(field), `shows ${field}`);
+    }
+    assert.match(page, /href=\{`\/pay\/session\?checkout=cancelled&bank=\$\{bank\}`\}/, "Cancel is a plain link: no payment is created");
+    const form = source("pay", "demo-bank", "DemoBankForm.tsx");
+    assert.match(form, /<input type="hidden" name="bank" value=\{bank\} \/>/);
+    assert.equal(form.match(/disabled=\{pending\}/g)?.length, 2, "both buttons lock while the request runs");
+    for (const code of [page, form]) assert.doesNotMatch(code, /type="password"|name="(otp|pin|card|cvv|username|password)"/i);
+  });
+
+  test("actions: server-side settlement, decline returns 'declined', repeat after success shows the confirmation", () => {
+    const actions = libSource("actions", "driver.ts");
+    assert.match(actions, /const bank = demoBankChoice\(formData\.get\("bank"\)\);\r?\n\s+if \(bank === null\) return \{ error: "Choose your bank\." \};/);
+    assert.match(actions, /redirect\(`\/pay\/demo-bank\?bank=\$\{bank\}`\);/);
+    assert.match(actions, /if \(decision === "approve"\) completeSimulatedPayment\(db, sessionToken\);\r?\n\s+else failSimulatedPayment\(db, sessionToken\);/);
+    assert.match(actions, /\?checkout=declined/);
+    assert.match(actions, /error\.code === "ALREADY_PAID"\) redirect\(DRIVER_SESSION_PATH\)/);
+    const session = source("pay", "session", "page.tsx");
+    assert.match(session, /const declined = checkout === "declined" && state === "FAILED";/);
+    assert.match(session, /title="Payment not charged"/);
+    assert.match(session, /initialBank=\{demoBankChoice\(bank\) \?\? 0\}/, "bank choice preserved after decline/cancel");
+    assert.match(source("pay", "FpxBankList.tsx"), /useState\(initialBank\)/);
   });
 });
