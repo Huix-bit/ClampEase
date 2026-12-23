@@ -290,7 +290,8 @@ begin
       set requests = case when l.window_started_at + v_window <= pg_catalog.now() then 1 else l.requests + 1 end,
           window_started_at = case when l.window_started_at + v_window <= pg_catalog.now() then pg_catalog.now() else l.window_started_at end
     returning l.requests into v_requests;
-    if v_requests > case when v_key like 'c:%' then 3 else 10 end then
+    -- Parenthesised: PL/pgSQL ends an IF condition at the first THEN outside parentheses.
+    if v_requests > (case when v_key like 'c:%' then 3 else 10 end) then
       v_limited := true;
     end if;
   end loop;
