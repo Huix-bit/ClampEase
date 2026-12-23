@@ -8,7 +8,7 @@
 // to data/store.json and no network is used. The UI checks read the component sources.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -537,7 +537,11 @@ describe("E2E minor fixes", () => {
   });
 
   test("favicon, officer navigation label and unbroken clamp codes", () => {
-    assert.match(source("icon.svg"), /^<svg /);
+    // Official logo: PNG favicon/app icons from the emblem, no leftover SVG icon.
+    const png = (...parts) => readFileSync(path.join(root, "src", "app", ...parts)).subarray(0, 8).toString("hex");
+    for (const icon of ["icon.png", "apple-icon.png", "opengraph-image.png"]) assert.equal(png(icon), "89504e470d0a1a0a", icon + " is a PNG");
+    assert.equal(existsSync(path.join(root, "src", "app", "icon.svg")), false, "old icon.svg removed");
+    assert.equal(readFileSync(path.join(root, "src", "app", "favicon.ico")).readUInt32LE(0), 0x00010000, "favicon.ico is an ICO file");
     const nav = source("admin", "AdminNavigation.tsx");
     assert.match(nav, /\{ key: "clamps", label: "Overview", href: "\/admin\/clamps" \}/);
     assert.equal(nav.match(/label: "Inventory"/g)?.length, 1, "Inventory names only the ADMIN inventory page");

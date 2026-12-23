@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { MailCheck, ShieldCheck } from "lucide-react";
+import { MailCheck } from "lucide-react";
+import BrandLogo from "@/app/BrandLogo";
 import { isSupabaseAuthConfigured } from "@/lib/supabase/config";
 import { ADMIN_LOGIN_PATH, AUTH_LINK_PARAM, parseEmailLink } from "@/lib/supabase/staff-access";
 import ConfirmLinkForm from "./ConfirmLinkForm";
@@ -35,7 +36,7 @@ export default async function ConfirmEmailLinkPage({
   return (
     <main className="login-page">
       <header className="driver-header">
-        <Link className="brand" href="/"><span className="brand-mark"><ShieldCheck size={19} /></span>ClampEase</Link>
+        <Link className="brand" href="/" aria-label="ClampEase home"><BrandLogo priority /></Link>
         <span>Officer access</span>
       </header>
       <section className="login-content">

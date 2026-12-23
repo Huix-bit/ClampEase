@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ShieldCheck, UserPlus } from "lucide-react";
+import { UserPlus } from "lucide-react";
+import BrandLogo from "@/app/BrandLogo";
 import { MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
 import { isSupabaseAuthConfigured } from "@/lib/supabase/config";
 import { ADMIN_LOGIN_PATH } from "@/lib/supabase/staff-access";
@@ -15,7 +16,7 @@ export default function AdminSignUpPage() {
   return (
     <main className="login-page">
       <header className="driver-header">
-        <Link className="brand" href="/"><span className="brand-mark"><ShieldCheck size={19} /></span>ClampEase</Link>
+        <Link className="brand" href="/" aria-label="ClampEase home"><BrandLogo priority /></Link>
         <span>Officer access</span>
       </header>
       <section className="login-content">

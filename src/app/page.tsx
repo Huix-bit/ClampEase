@@ -1,6 +1,7 @@
 import { ArrowRight, CircleCheck, LockKeyhole, QrCode, ShieldCheck, Wrench } from "lucide-react";
 import Link from "next/link";
 import type { CSSProperties } from "react";
+import BrandLogo from "./BrandLogo";
 import HeroParallax from "./HeroParallax";
 import styles from "./landing.module.css";
 
@@ -25,8 +26,7 @@ export default function HomePage() {
 
       <header className={styles.header}>
         <Link className="brand" href="/" aria-label="ClampEase home">
-          <span className="brand-mark" aria-hidden="true"><ShieldCheck size={19} /></span>
-          <span>ClampEase</span>
+          <BrandLogo className={styles.headerLogo} priority />
         </Link>
         <span className={styles.headerNote}>Wheel clamp management</span>
       </header>
@@ -104,7 +104,10 @@ export default function HomePage() {
         </ul>
 
         <footer className={styles.footer}>
-          <span>ClampEase wheel clamp management</span>
+          <span className={styles.footerBrand}>
+            <BrandLogo className={styles.footerLogo} alt="" />
+            <span>ClampEase wheel clamp management</span>
+          </span>
           <span>Payment does not unlock or release a physical clamp.</span>
         </footer>
       </main>
