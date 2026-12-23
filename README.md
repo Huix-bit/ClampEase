@@ -157,6 +157,8 @@ ClampEase/
 │       ├── ClampEase.ino                # ESP32 sketch
 │       ├── root_ca.h                    # TLS trust anchors for clamp-ease.vercel.app
 │       └── secrets.example.h            # Template; copy to secrets.h (gitignored)
+├── public/
+│   └── brand/                           # Official ClampEase logo (horizontal, stacked and emblem PNGs)
 ├── scripts/                             # Tests, simulators and admin tools (see below)
 ├── supabase/
 │   ├── config.toml
@@ -167,6 +169,9 @@ ClampEase/
 │   ├── middleware.ts                    # Session refresh and protection for /admin and /auth
 │   ├── app/
 │   │   ├── page.tsx                     # Public homepage
+│   │   ├── BrandLogo.tsx                # Logo component used in every page header
+│   │   ├── icon.png, apple-icon.png     # Browser and Apple touch icons (with favicon.ico)
+│   │   ├── opengraph-image.png          # Link-preview image
 │   │   ├── admin/                       # Staff portal (login, dashboard, clamps, management, …)
 │   │   ├── auth/                        # Invitation, password setup, sign-up callback
 │   │   ├── pay/                         # Driver portal (QR, plate check, session, Demo Bank)
@@ -177,6 +182,7 @@ ClampEase/
 │       ├── db/                          # Local Demo Mode store, seed data and business rules
 │       ├── supabase/                    # Supabase clients, RPC wrapper, staff access checks
 │       ├── payments.ts                  # Stripe, simulated payment and Demo Bank gates
+│       ├── demo-bank.ts                 # Demo Bank list of the 14 FPX bank names
 │       ├── device.ts                    # Device event verification
 │       ├── telegram.ts                  # Telegram message builder and sender
 │       └── queries.ts                   # Read model for the portal
@@ -306,12 +312,12 @@ There are two payment paths, and they must not be confused:
 
 Demo Bank flow (local demo):
 
-1. After plate verification, the driver enters payer details and picks a bank from the FPX list. Every choice opens the same fictional **ClampEase Demo Bank**.
-2. `/pay/demo-bank` shows the simulation banner, the payee, the Clamp ID and the amount.
-3. **Approve** marks the payment `PAID`, issues a receipt and moves the clamp to *Paid – awaiting removal*. **Decline** records a failed attempt and returns to the fine page, which says the driver has not been charged. **Cancel and return to ClampEase** goes back without any change.
-4. A second payment for the same fine is refused ("This fine has already been paid."), and the database refuses simulated settlement in Supabase mode.
-
-Pull request #2 (not yet merged) extends the Demo Bank page to show the chosen bank, the payment reference and the payer details, and makes Decline show "Payment not charged". It does not change how payments are settled or where the Demo Bank is available.
+1. After plate verification, the driver enters payer details (name, phone and optional email) and picks one of the 14 banks.
+2. **Continue to bank** opens `/pay/demo-bank?bank=<n>`. The page shows the **SIMULATION – NO REAL MONEY** banner, the chosen bank's name with a text badge (no bank logo), the payee, the payment reference, the Clamp ID, the amount and the payer details. It never asks for a bank username, password, OTP or card details. An invalid or missing bank number returns the driver to the fine page.
+3. **Approve payment** marks the payment `PAID`, issues a receipt and moves the clamp to *Paid – awaiting removal*. The clamp is never released by a payment.
+4. **Decline payment** records a failed attempt and returns to the fine page with "Payment not charged". The payer details and chosen bank are kept so the driver can try again.
+5. **Cancel and return to ClampEase** returns to the fine page with "Payment cancelled" and changes nothing.
+6. Duplicate payments are prevented. The buttons lock while the server settles the payment, and a repeated click, a refresh or a resubmitted page shows the existing confirmation instead of paying again ("This fine has already been paid."). In Supabase mode, the database also refuses simulated settlement.
 
 Receipt: after a successful payment the driver gets a receipt link (`/receipt/<token>`, token stored hashed and encrypted). The page shows the receipt number, reference, clamp, amount and payment time, and offers **Download PDF** (generated in the browser with jsPDF) and **Print**. The receipt states that payment does **not** release the clamp.
 
@@ -414,13 +420,13 @@ npm run build
 Application tests (offline, stubbed network, they never touch `data/store.json`):
 
 ```powershell
-npm run test:uat       # deployment dates, receipts, Parking No., Seek for Help and UAT fixes
+npm run test:uat       # deployment dates, receipts, Parking No., Seek for Help, Demo Bank and UAT fixes
 npm run test:device    # signed device events through the local business logic
 npm run test:telegram  # Telegram message format and send rules
 npm run test:app-url   # public URL selection (no localhost or LAN on Vercel)
 ```
 
-Results on 23 December 2026 for `main` (`5667e8f`): test:device 14/14, test:telegram 11/11, test:app-url 6/6, and test:uat 35/36. The one test:uat failure is an outdated assertion: Migration 024 was corrected to wrap its `CASE` expression in parentheses, but the test still expects the old text. The database function itself is correct. Pull request #2 updates that assertion, and with it test:uat passes 42/42.
+Results on 23 December 2026 for `main` (after pull requests #2 and #3 were merged): test:uat 42/42, test:device 14/14, test:telegram 11/11 and test:app-url 6/6. `npm run typecheck`, `npm run lint` and `npm run build` also pass.
 
 Database tests (pgTAP, **disposable local database only**): start Docker Desktop, then run:
 
@@ -436,7 +442,7 @@ Simulators: `scripts/simulate-device.mjs` (device events) and `scripts/stripe-fa
 ## 21. GitHub and Vercel Deployment
 
 - Repository: <https://github.com/Huix-bit/ClampEase> (private; visible to collaborators only). `main` is the Production branch; feature and testing branches are merged through pull requests.
-- Vercel builds every push. Pushes to `main` deploy to **Production** (<https://clamp-ease.vercel.app>), and other branches get **Preview** deployments. As of 23 December 2026, Production runs `main` at merge commit `5667e8f` (Vercel status: success).
+- Vercel builds every push. Pushes to `main` deploy to **Production** (<https://clamp-ease.vercel.app>), and other branches get **Preview** deployments. To see which commit Production is running, check the Vercel status on the latest `main` commit on GitHub.
 - Set environment variables in the Vercel project, not in the repository. Production uses `CLAMPEASE_AUTH_MODE=supabase` with the publishable key; `SUPABASE_SERVICE_ROLE_KEY` must not be set on Vercel.
 - Apply and verify database migrations **before** deploying app code that depends on them. Preview deployments share the same Supabase project as Production unless configured otherwise, so treat Preview data as live.
 
