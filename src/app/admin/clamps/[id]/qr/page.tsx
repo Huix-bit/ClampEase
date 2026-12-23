@@ -1,12 +1,10 @@
-import Link from "next/link";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import QRCode from "qrcode";
-import { ArrowLeft } from "lucide-react";
 import { requireOfficer } from "@/lib/auth";
 import { clampDetail, clampQrUrl } from "@/lib/queries";
 import { appUrl } from "@/lib/format";
-import AdminNavigation from "../../../AdminNavigation";
+import AdminNavigation, { AdminSubNavigation } from "../../../AdminNavigation";
 import QrActions from "../../QrActions";
 import RotateQrForm from "./RotateQrForm";
 import StaffHeader from "@/app/admin/StaffHeader";
@@ -26,7 +24,7 @@ export default async function ClampQrLabelPage({ params }: { params: Promise<{ i
       <StaffHeader officer={officer} />
       <AdminNavigation active="inventory" isAdmin />
       <div className="admin-main form-page-main">
-        <Link className="back-link" href="/admin/clamps/inventory"><ArrowLeft size={15} /> Clamp inventory</Link>
+        <AdminSubNavigation active="inventory" isAdmin current={`${code} · QR label`} />
         <div className="admin-title-row"><div><p className="eyebrow">Driver QR label</p><h1>{code}</h1></div></div>
         <section className="admin-section qr-section">
           {image ? <>

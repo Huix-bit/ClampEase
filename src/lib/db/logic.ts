@@ -1,11 +1,12 @@
 import { createHmac, randomBytes, randomUUID } from "crypto";
 import { decryptToken, encryptToken, hashToken, newToken, sameValue } from "@/lib/crypto";
 import { OpError } from "@/lib/errors";
-import { money } from "@/lib/format";
+import { money, todayInKualaLumpur } from "@/lib/format";
 import { alertTypeLabel } from "@/lib/labels";
 import { cleanText, displayRegistration, isEmail, isPhone, normalisePhone, normaliseRegistration } from "@/lib/registration";
+import { cleanVehicleInfo } from "@/lib/vehicle-info";
 import { DEVICE_EVENTS } from "@/lib/types";
-import type { CheckoutState, Clamp, ClampInventoryRow, DatabaseShape, DeviceIngestResult, DeviceNotification, StripeEventInput, StripeEventOutcome, DeployableClamp, DriverOutcome, FineType, Payment, Profile, StaffAccountRow, StaffDirectory, StaffRole, VehicleRecord } from "@/lib/types";
+import type { CheckoutState, Clamp, ClampInventoryRow, DatabaseShape, DeviceIngestResult, DeviceNotification, DriverAssistResult, StripeEventInput, StripeEventOutcome, DeployableClamp, DriverOutcome, FineType, Payment, Profile, StaffAccountRow, StaffDirectory, StaffRole, VehicleRecord } from "@/lib/types";
 
 const SESSION_DAYS = 14;
 const MAX_LOCKOUT_LEVEL = 8;
@@ -34,6 +35,11 @@ export interface DeploymentInput {
   fineTypeId: string;
   vehicleRegistration: string;
   vehicleDetails: string;
+  /** Migration 021. Parking no. is optional; brand, model and colour are required. */
+  parkingNo: string;
+  vehicleBrand: string;
+  vehicleModel: string;
+  vehicleColour: string;
   deploymentDate: string;
 }
 
@@ -41,7 +47,7 @@ export interface DeployInput extends DeploymentInput {
   clampId: string;
 }
 
-/** Same illustrative samples, codes and amounts as Migration 016. */
+/** Same illustrative samples, codes and amounts as Migration 016 (NO-COUPON retired by Migration 020). */
 const SAMPLE_FINE_TYPES: Array<[code: string, description: string, amountRm: number]> = [
   ["NO-PARKING", "Parking in a no-parking zone or on a double yellow line", 100],
   ["NO-COUPON", "Parking without a valid parking coupon or e-parking payment", 30],
@@ -53,11 +59,17 @@ const SAMPLE_FINE_TYPES: Array<[code: string, description: string, amountRm: num
   ["RESERVED-BAY", "Parking in a reserved or permit-only bay without authorisation", 80],
 ];
 
+/**
+ * Sample codes retired from use (Migration 020). They stay in the list, inactive, so IDs
+ * (derived from list position) stay stable and any historical deployment keeps its reference.
+ */
+const RETIRED_SAMPLE_FINE_CODES = new Set(["NO-COUPON"]);
+
 export function sampleFineTypes(now = new Date()): FineType[] {
   const stamp = now.toISOString();
   return SAMPLE_FINE_TYPES.map(([code, description, amountRm], index) => ({
     id: `f1000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
-    code, description, amountRm, active: true, isSample: true, createdAt: stamp, updatedAt: stamp,
+    code, description, amountRm, active: !RETIRED_SAMPLE_FINE_CODES.has(code), isSample: true, createdAt: stamp, updatedAt: stamp,
   }));
 }
 
@@ -218,6 +230,21 @@ export function currentDeployment(db: DatabaseShape, clampId: string) {
   return { vehicle, payment };
 }
 
+/**
+ * The deployment staff pages present as a clamp's current one. An AVAILABLE clamp
+ * shows its newest record only while that deployment is still open (PENDING / FAILED,
+ * physical LOCK not yet recorded). After removal and "return to service" the paid
+ * vehicle has left and belongs to the history, not to the clamp's current state.
+ * Display only: no record is changed, and the lifecycle rules keep using
+ * currentDeployment.
+ */
+export function presentedDeployment(db: DatabaseShape, clamp: Pick<Clamp, "id" | "status">) {
+  const current = currentDeployment(db, clamp.id);
+  const open = current.payment?.paymentStatus === "PENDING" || current.payment?.paymentStatus === "FAILED";
+  if (clamp.status === "AVAILABLE" && !open) return { vehicle: null, payment: null };
+  return current;
+}
+
 /** The deploying OFFICER's own active profile (`deploy_clamp` uses auth.uid()). */
 function deployingOfficer(db: DatabaseShape, actorId: string) {
   const officer = db.profiles.find((profile) => profile.id === actorId && !profile.revokedAt);
@@ -225,14 +252,13 @@ function deployingOfficer(db: DatabaseShape, actorId: string) {
   return officer;
 }
 
-function validateDeployment(input: DeploymentInput) {
+function validateDeployment(input: DeploymentInput, now: Date) {
   const registration = displayRegistration(input.vehicleRegistration);
   const normalized = normaliseRegistration(registration);
   if (normalized.length < 2 || normalized.length > 12) {
     throw new OpError("Enter a valid vehicle registration number.");
   }
-  const details = cleanText(input.vehicleDetails);
-  if (details.length > 240) throw new OpError("Vehicle details must be 240 characters or fewer.");
+  const vehicle = cleanVehicleInfo(input);
   const deploymentDate = new Date(`${input.deploymentDate}T00:00:00.000Z`);
   if (
     !/^\d{4}-\d{2}-\d{2}$/.test(input.deploymentDate) ||
@@ -241,8 +267,11 @@ function validateDeployment(input: DeploymentInput) {
   ) {
     throw new OpError("Enter a valid deployment date.");
   }
-  if (!details) throw new OpError("Enter vehicle details.");
-  return { registration, normalized, details };
+  // Same rule as deploy_clamp / update_deployment_details (Migration 024): no date after today in Kuala Lumpur.
+  if (input.deploymentDate > todayInKualaLumpur(now)) {
+    throw new OpError("The deployment date cannot be in the future.");
+  }
+  return { registration, normalized, details: vehicle.vehicleDetails, vehicle };
 }
 
 function activeFineTypeOrThrow(db: DatabaseShape, fineTypeId: string) {
@@ -303,7 +332,7 @@ function createSession(db: DatabaseShape, clampId: string, vehicleId: string, am
  */
 export function deployClamp(db: DatabaseShape, input: DeployInput, actorId: string, now = new Date()) {
   deployingOfficer(db, actorId);
-  const fields = validateDeployment(input);
+  const fields = validateDeployment(input, now);
   const fineType = activeFineTypeOrThrow(db, input.fineTypeId);
   const clamp = db.clamps.find((item) => item.id === input.clampId);
   if (!clamp) throw new OpError("Clamp record was not found");
@@ -317,6 +346,10 @@ export function deployClamp(db: DatabaseShape, input: DeployInput, actorId: stri
     vehicleRegistration: fields.registration,
     vehicleRegistrationNormalized: fields.normalized,
     vehicleDetails: fields.details,
+    parkingNo: fields.vehicle.parkingNo,
+    vehicleBrand: fields.vehicle.vehicleBrand,
+    vehicleModel: fields.vehicle.vehicleModel,
+    vehicleColour: fields.vehicle.vehicleColour,
     fineDescription: fineType.description,
     fineAmount: fineType.amountRm,
     deploymentDate: input.deploymentDate,
@@ -341,7 +374,7 @@ export function deployClamp(db: DatabaseShape, input: DeployInput, actorId: stri
  */
 export function updateDeployment(db: DatabaseShape, clampId: string, input: DeploymentInput, actorId: string, now = new Date()) {
   deployingOfficer(db, actorId);
-  const fields = validateDeployment(input);
+  const fields = validateDeployment(input, now);
   if (!input.fineTypeId) throw new OpError("Select a fine type.");
   const clamp = db.clamps.find((item) => item.id === clampId);
   if (!clamp) throw new OpError("Clamp record was not found");
@@ -362,6 +395,10 @@ export function updateDeployment(db: DatabaseShape, clampId: string, input: Depl
   current.vehicle.vehicleRegistration = fields.registration;
   current.vehicle.vehicleRegistrationNormalized = fields.normalized;
   current.vehicle.vehicleDetails = fields.details;
+  current.vehicle.parkingNo = fields.vehicle.parkingNo;
+  current.vehicle.vehicleBrand = fields.vehicle.vehicleBrand;
+  current.vehicle.vehicleModel = fields.vehicle.vehicleModel;
+  current.vehicle.vehicleColour = fields.vehicle.vehicleColour;
   current.vehicle.fineDescription = description;
   current.vehicle.fineAmount = amount;
   current.vehicle.fineTypeId = input.fineTypeId;
@@ -793,12 +830,19 @@ export function rotateDeviceSecret(db: DatabaseShape, actorId: string, clampId: 
   return secret;
 }
 
-/** The deployment a device event refers to: latest unpaid or paid-awaiting-removal record of a clamp in service. */
+/**
+ * The deployment a device event refers to (mirrors Migration 023): the clamp's newest
+ * vehicle record, only while it is live. AVAILABLE or LOCKED needs an unpaid
+ * (PENDING / FAILED) payment; PAID_AWAITING_REMOVAL needs PAID. A released clamp
+ * returned to AVAILABLE keeps its old PAID record, which is therefore never returned.
+ */
 function currentDeploymentSummary(db: DatabaseShape, clamp: Clamp) {
-  if (!["AVAILABLE", "LOCKED", "PAID_AWAITING_REMOVAL"].includes(clamp.status)) return null;
   const { vehicle, payment } = currentDeployment(db, clamp.id);
-  if (!vehicle || !payment || !["PENDING", "FAILED", "PAID"].includes(payment.paymentStatus)) return null;
-  return { vehicle, payment };
+  if (!vehicle || !payment) return null;
+  const unpaid = payment.paymentStatus === "PENDING" || payment.paymentStatus === "FAILED";
+  const live = ((clamp.status === "AVAILABLE" || clamp.status === "LOCKED") && unpaid)
+    || (clamp.status === "PAID_AWAITING_REMOVAL" && payment.paymentStatus === "PAID");
+  return live ? { vehicle, payment } : null;
 }
 
 const DEVICE_DEBOUNCE_MS = 60 * 1000;
@@ -900,22 +944,98 @@ export function ingestDeviceEvent(db: DatabaseShape, rawBody: string, signature:
     addLog(db, null, clamp.id, "ALERT_DETECTED", `${kind === "UNAUTHORISED_UNLOCK" ? "Unauthorised unlock" : "Vibration"} received from the device on ${clamp.clampCode}.`, now);
   }
 
+  return { status: "ACCEPTED", notify: deviceNotification(db, kind, clamp, current, stamp) };
+}
+
+/** The officer notification for one event: clamp plus its live deployment, read from the database. */
+function deviceNotification(db: DatabaseShape, kind: DeviceNotification["kind"], clamp: Clamp,
+  current: ReturnType<typeof currentDeploymentSummary>, stamp: string): DeviceNotification {
   return {
-    status: "ACCEPTED",
-    notify: {
-      kind,
-      clampCode: clamp.clampCode,
-      clampStatus: clamp.status,
-      deployment: current ? {
-        plate: current.vehicle.vehicleRegistration,
-        vehicleDetails: current.vehicle.vehicleDetails,
-        fineDescription: current.vehicle.fineDescription,
-        fineAmount: current.payment.amount,
-      } : null,
-      occurredAt: stamp,
-      telegramEnabled: db.settings.telegramNotificationsEnabled,
-    },
+    kind,
+    clampCode: clamp.clampCode,
+    clampStatus: clamp.status,
+    deployment: current ? {
+      plate: current.vehicle.vehicleRegistration,
+      vehicleDetails: current.vehicle.vehicleDetails,
+      fineDescription: current.vehicle.fineDescription,
+      fineAmount: current.payment.amount,
+      parkingNo: current.vehicle.parkingNo ?? null,
+      vehicleBrand: current.vehicle.vehicleBrand ?? null,
+      vehicleModel: current.vehicle.vehicleModel ?? null,
+      vehicleColour: current.vehicle.vehicleColour ?? null,
+    } : null,
+    occurredAt: stamp,
+    telegramEnabled: db.settings.telegramNotificationsEnabled,
   };
+}
+
+/** Same limits as `request_driver_assistance` (Migration 024). */
+export const DRIVER_ASSIST_WINDOW_MS = 15 * 60 * 1000;
+export const DRIVER_ASSIST_LIMITS = { cookie: 3, ip: 10 } as const;
+/** While an OPEN request for the clamp is newer than this, another one is not created. */
+export const DRIVER_ASSIST_REPEAT_MS = 10 * 60 * 1000;
+
+/**
+ * Local-mode counterpart of `request_driver_assistance` (Migration 024): the driver's
+ * "Seek for Help". The clamp comes from its fixed QR token (someone at the clamp) or
+ * from a plate-verified driver session, never from a typed Clamp ID, and must hold a
+ * live deployment. Every call counts against the client's limit. A repeat while an
+ * OPEN request is recent is DEDUPED (no new request, no second notification).
+ * The result never carries anything the driver has not already proven.
+ */
+export function requestDriverAssistance(
+  db: DatabaseShape,
+  input: { clampToken: string | null; sessionToken: string | null; clientKeys: string[] },
+  now = new Date(),
+): DriverAssistResult {
+  const reject = (status: DriverAssistResult["status"]): DriverAssistResult => ({ status, notify: null });
+  const keysValid = input.clientKeys.length >= 1 && input.clientKeys.length <= 2
+    && input.clientKeys.every((key) => /^[ci]:[0-9a-f]{64}$/.test(key)) && input.clientKeys.some((key) => key.startsWith("c:"));
+  const token = input.clampToken ?? input.sessionToken;
+  if (!keysValid || (input.clampToken === null) === (input.sessionToken === null) || !token || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
+    return reject("INVALID");
+  }
+
+  const limits = (db.driverAssistLimits ??= {});
+  let limited = false;
+  for (const key of input.clientKeys) {
+    const row = limits[key];
+    if (!row || Date.parse(row.windowStartedAt) + DRIVER_ASSIST_WINDOW_MS <= now.getTime()) {
+      limits[key] = { requests: 1, windowStartedAt: now.toISOString() };
+      continue;
+    }
+    row.requests += 1;
+    if (row.requests > (key.startsWith("c:") ? DRIVER_ASSIST_LIMITS.cookie : DRIVER_ASSIST_LIMITS.ip)) limited = true;
+  }
+  if (limited) return reject("RATE_LIMITED");
+
+  let clamp: Clamp | undefined;
+  if (input.clampToken) {
+    const hash = hashToken(input.clampToken);
+    clamp = db.clamps.find((item) => item.qrTokenHash && sameValue(item.qrTokenHash, hash));
+  } else {
+    const payment = paymentBySessionToken(db, input.sessionToken!);
+    const candidate = payment ? db.clamps.find((item) => item.id === payment.clampId) : undefined;
+    // A superseded deployment's session must not reach the clamp's next driver.
+    if (candidate && currentDeployment(db, candidate.id).payment?.id === payment!.id) clamp = candidate;
+  }
+  // A LOCKED clamp whose unpaid fine expired still holds the vehicle: its driver can
+  // no longer pay online, so help must stay available.
+  const latest = clamp ? currentDeployment(db, clamp.id) : null;
+  const current = clamp ? currentDeploymentSummary(db, clamp)
+    ?? (clamp.status === "LOCKED" && latest?.vehicle && latest.payment ? { vehicle: latest.vehicle, payment: latest.payment } : null) : null;
+  if (!clamp || !current) return reject("UNAVAILABLE");
+
+  const requests = (db.assistanceRequests ??= []);
+  if (requests.some((item) => item.clampId === clamp.id
+    && ((item.status === "OPEN" && now.getTime() - Date.parse(item.requestedAt) < DRIVER_ASSIST_REPEAT_MS)
+      || now.getTime() - Date.parse(item.requestedAt) < DEVICE_DEBOUNCE_MS))) {
+    return reject("DEDUPED");
+  }
+  const stamp = now.toISOString();
+  requests.push({ id: randomUUID(), clampId: clamp.id, vehicleRecordId: current.vehicle.id, status: "OPEN", requestedAt: stamp, acknowledgedBy: null, acknowledgedAt: null });
+  addLog(db, null, clamp.id, "ASSIST_REQUESTED", `Driver requested help from the payment page for ${clamp.clampCode}.`, now);
+  return { status: "ACCEPTED", notify: deviceNotification(db, "ASSIST", clamp, current, stamp) };
 }
 
 /** Local-mode counterpart of `acknowledge_assistance_request`. */

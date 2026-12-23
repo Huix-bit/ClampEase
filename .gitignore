@@ -7,6 +7,9 @@ dist
 .env.local
 .env.*.local
 data/*.json
+# Local demo database backups (contain password hashes)
+data/*.bak*
+data/*.json.*
 *.tsbuildinfo
 .DS_Store
 Thumbs.db

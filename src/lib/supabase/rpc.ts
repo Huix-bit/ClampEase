@@ -63,6 +63,7 @@ const KNOWN_SAFE_MESSAGES = new Set([
   "Only an administrator may assign another officer",
   "Officer profile is missing, inactive, or not provisioned",
   "Deployment details are invalid",
+  "The deployment date cannot be in the future",
   "Replacement QR session details are invalid",
   "Session token input is invalid",
   "There is no unpaid session to reissue",

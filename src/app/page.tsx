@@ -58,8 +58,8 @@ export default function HomePage() {
             <div className={styles.statusHead}>
               <span className={styles.stateDot} aria-hidden="true" />
               <div>
-                <p className={styles.statusTitle}>Prototype environment</p>
-                <p className={styles.statusCopy}>Payments and hardware events are simulated until connected.</p>
+                <p className={styles.statusTitle}>Clamp lifecycle</p>
+                <p className={styles.statusCopy}>Every step is recorded, from deployment to officer-confirmed release.</p>
               </div>
             </div>
             <ol className={styles.lifecycle}>
@@ -104,7 +104,7 @@ export default function HomePage() {
         </ul>
 
         <footer className={styles.footer}>
-          <span>ClampEase academic prototype</span>
+          <span>ClampEase wheel clamp management</span>
           <span>Payment does not unlock or release a physical clamp.</span>
         </footer>
       </main>

@@ -11,7 +11,7 @@ and are sent when the connection returns.
 | LOCK button (blue) | GPIO 27 | to 3V3, internal pull-down |
 | UNLOCK button (red) | GPIO 13 | to 3V3, internal pull-down |
 | ASSIST button | GPIO 32 | to 3V3, internal pull-down; hold 3 s |
-| Buzzer | GPIO 14 | active buzzer |
+| Buzzer | GPIO 14 | active buzzer; **off by default** (`CLAMPEASE_ENABLE_BUZZER 0`, silent testing mode: GPIO 14 is never configured or driven). Set it to `1` near the pin assignments in `ClampEase.ino` when the buzzer is fitted. |
 | Green LED | GPIO 25 | with series resistor |
 | Red LED | GPIO 26 | with series resistor |
 | I2C SDA / SCL | GPIO 21 / 22 | shared by LCD and ADXL345 |
@@ -28,7 +28,12 @@ and are sent when the connection returns.
 3. Copy `ClampEase/secrets.example.h` to `ClampEase/secrets.h` and fill in `WIFI_SSID`, `WIFI_PASSWORD`,
    `DEVICE_ID` and `DEVICE_SECRET`. `secrets.h` is gitignored; never commit it. If a secret leaks, rotate it
    in the portal and reflash.
-4. Board **ESP32 Dev Module**, upload, open Serial Monitor at 9600 baud.
+4. Board **ESP32 Dev Module**, upload, open Serial Monitor at 9600 baud. If the IDE reports
+   `WiFi.h: No such file or directory`, a non-ESP32 board is selected (Tools → Board).
+
+Compile check: the sketch builds with **esp32 4.0.0** (mbedTLS 4, HMAC through PSA). Older 3.x cores take the
+`mbedtls_md_hmac` branch, which was not compiled in this check. Checked 22 Dec 2026 with
+`arduino-cli compile --fqbn esp32:esp32:esp32`: compile only; it has not yet been flashed or tested on the hardware.
 
 The Telegram bot token and chat ID are **not** on the device: the server sends Telegram messages
 (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` on Vercel).
@@ -66,7 +71,54 @@ secret string itself (ASCII). Sign the exact bytes you send; any change breaks t
 Responses: `200 {"status":"ACCEPTED"}` or `{"status":"DEDUPED"}`; `401 UNAUTHORIZED` (unknown device or bad
 signature, deliberately the same), `401 STALE` (clock), `409 REPLAY`, `400 INVALID`, `413` (too large),
 `503` (server/database unavailable; the firmware retries with back-off up to 60 s). On any 4xx the firmware
-drops that event and logs why, because resending it would fail the same way.
+drops that event and logs why, because resending it would fail the same way. An accepted alert-worthy event
+also carries `"telegram":"sent"` or `"telegram":"skipped"` (turned off in Settings, not configured, or
+Telegram unreachable; the event is recorded either way).
+
+## Telegram notifications
+
+The device sends no vehicle information. For `TAMPER_VIBRATION` (stored as `VIBRATION_DETECTED`), `UNLOCK`
+(unauthorised) and `ASSIST`, the server looks up the clamp by `device_id` and reads its **current deployment**
+from the database on every event (`clampease_private.current_deployment_summary`, Migrations 021 and 023), then
+sends one plain-text message (vehicle values below are examples; they always come from the deployment):
+
+```
+🚨 WARNING! VANDALISM / VIBRATION DETECTED
+━━━━━━━━━━━━━━━
+
+🆔 Clamp ID: CE-CLP-TEST-001
+Clamp status: LOCKED
+
+🅿️ Parking No.: A-05
+🔢 Vehicle Plate: VAB 1234
+🚗 Car Brand: Perodua
+🚘 Car Model: Myvi
+🎨 Vehicle Colour: White
+
+Fine: Illegal Parking · RM 100.00
+Time: 16 Dec 2026, 14:30
+
+Check the clamp on site. The device never releases a clamp.
+```
+
+- `ASSIST` uses the same layout under the title `ClampEase: driver requested assistance` and ends with
+  `Contact the driver at the clamp.`; an unauthorised `UNLOCK` uses `ClampEase ALERT: unauthorised unlock`.
+- All five vehicle lines always appear. A missing, empty or blank value is shown as `Not provided`; nothing is guessed.
+- With no current deployment the message says `Deployment: none active`, every vehicle field is
+  `Not provided` and there is no Fine line. A clamp that was released and returned to service has no current
+  deployment, so the previous vehicle is never named (Migration 023).
+- Deployments recorded before Migration 021 have no brand, model or colour; their free-text
+  `Vehicle details:` is added as an extra line.
+- Sending needs `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` on the server and **Settings → Telegram
+  notifications** turned on. `TELEGRAM_API_BASE` (a local fake server) is ignored on Vercel Production.
+
+To test locally without contacting Telegram, run the fake Bot API (listens on 127.0.0.1 only and prints each
+message text) and start a **local** app with `TELEGRAM_API_BASE=http://127.0.0.1:8081` and placeholder
+`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` values:
+
+```bash
+node scripts/fake-telegram.mjs --port 8081
+```
 
 ## Simulating the device
 

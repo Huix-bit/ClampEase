@@ -62,7 +62,7 @@ async function loadLocal() {
     await fs.writeFile(storePath, JSON.stringify(seeded.db, null, 2), "utf8");
     if (process.env.NODE_ENV !== "production" && seeded.demoToken) {
       console.info(
-        `[ClampEase] Local demo data created.\nOfficer: amirah.hassan@clampease.test\nPassword: ${DEMO_PASSWORD}\nDriver link: ${appUrl()}/pay/${seeded.demoToken}\nRegistration: ${seeded.demoPlate}`,
+        `[ClampEase] Local demo data created.\nAdmin: admin123@gmail.com\nOfficers: daniel.wong@clampease.test, nurul.izzati@clampease.test\nPassword (all three): ${DEMO_PASSWORD}\nDriver link: ${appUrl()}/pay/${seeded.demoToken}\nRegistration: ${seeded.demoPlate}`,
       );
     }
     return seeded.db;
@@ -92,10 +92,11 @@ async function loadSupabase() {
   // fine_types and vehicle_records.fine_type_id require Migration 016; RLS shows
   // OFFICER only active fine types and ADMIN all of them.
   // Device columns and assistance_requests require Migration 018.
+  // vehicle_records parking_no / vehicle_brand / vehicle_model / vehicle_colour require Migration 021.
   const [profiles, clamps, vehicles, payments, alerts, logs, settingsResult, fineTypes, assistance] = await Promise.all([
     select("profiles", "id,full_name,email,role,notify_telegram,created_at,updated_at"),
     select("clamps", "id,clamp_code,status,device_id,released_by,released_at,created_at,updated_at,last_seen_at,device_booted_at,device_rssi,device_uptime_s,device_lock_state,device_lock_changed_at,device_secret_set_at"),
-    select("vehicle_records", "id,clamp_id,vehicle_registration,vehicle_registration_normalized,vehicle_details,fine_description,fine_amount,deployment_date,officer_id,fine_type_id,device_locked_at,created_at,updated_at"),
+    select("vehicle_records", "id,clamp_id,vehicle_registration,vehicle_registration_normalized,vehicle_details,parking_no,vehicle_brand,vehicle_model,vehicle_colour,fine_description,fine_amount,deployment_date,officer_id,fine_type_id,device_locked_at,created_at,updated_at"),
     select("payments", "id,clamp_id,vehicle_record_id,payment_reference,amount,payment_status,payment_method,simulated,expires_at,paid_at,created_at,stripe_reference"),
     select("tamper_alerts", "id,clamp_id,alert_type,description,alert_status,source,telegram_notified,telegram_error,detected_at,acknowledged_by,acknowledged_at"),
     select("activity_logs", "id,user_id,clamp_id,action,description,created_at"),

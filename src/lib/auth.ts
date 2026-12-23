@@ -41,7 +41,7 @@ const LOGIN_MAX_ATTEMPTS = 8;
  *
  * This is an in-process counter, so it protects a single long-running instance
  * only. A multi-instance deployment needs a shared store; that limitation is
- * documented in docs/SUPABASE-AUTH.md.
+ * documented in docs/SUPABASE-RUNTIME-INTEGRATION.md ("Known limitations").
  */
 function loginRateKey(email: string) {
   return `login:${email.trim().toLowerCase()}`;

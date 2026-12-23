@@ -16,7 +16,7 @@ select is(
   (select count(*)::int from pg_proc
    where oid in ('public.open_driver_session(text,text,text,text[],text)'::regprocedure, 'public.rotate_clamp_qr(uuid,text,text)'::regprocedure,
                  'public.admin_clamp_qr_ciphertext(uuid)'::regprocedure, 'public.register_clamp(text,text,text,text)'::regprocedure,
-                 'public.deploy_clamp(uuid,uuid,text,text,date)'::regprocedure, 'public.update_deployment_details(uuid,uuid,text,text,date)'::regprocedure)
+                 'public.deploy_clamp(uuid,uuid,text,text,date,text,text,text,text)'::regprocedure, 'public.update_deployment_details(uuid,uuid,text,text,date,text,text,text,text)'::regprocedure)
      and prosecdef and proconfig = array['search_path=""'] and proowner = (select oid from pg_roles where rolname = 'postgres')),
   6, 'the six Migration 017 RPCs are SECURITY DEFINER, empty search_path, owned by postgres');
 select is(

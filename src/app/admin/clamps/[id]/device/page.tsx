@@ -1,10 +1,8 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
 import { requireOfficer } from "@/lib/auth";
 import { clampDetail, deviceHealth } from "@/lib/queries";
 import { formatDateTime } from "@/lib/format";
-import AdminNavigation from "../../../AdminNavigation";
+import AdminNavigation, { AdminSubNavigation } from "../../../AdminNavigation";
 import DeviceSecretForm from "./DeviceSecretForm";
 import StaffHeader from "@/app/admin/StaffHeader";
 
@@ -24,7 +22,7 @@ export default async function ClampDevicePage({ params }: { params: Promise<{ id
       <StaffHeader officer={officer} />
       <AdminNavigation active="inventory" isAdmin />
       <div className="admin-main form-page-main">
-        <Link className="back-link" href="/admin/clamps/inventory"><ArrowLeft size={15} /> Clamp inventory</Link>
+        <AdminSubNavigation active="inventory" isAdmin current={`${clamp.clampCode} · Device`} />
         <div className="admin-title-row"><div><p className="eyebrow">Device</p><h1>{clamp.clampCode}</h1></div><span className={`status-pill device-${health.toLowerCase()}`}>{health === "NEVER" ? "Never connected" : health === "ONLINE" ? "Online" : "Offline"}</span></div>
         <section className="admin-section detail-section">
           <dl className="record-details">

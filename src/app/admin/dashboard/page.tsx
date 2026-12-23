@@ -36,13 +36,13 @@ export default async function AdminDashboardPage() {
       <StaffHeader officer={officer} />
       <AdminNavigation active="dashboard" isAdmin={officer.role === "ADMIN"} />
       <div className="admin-main">
-        <div className="admin-title-row"><div><p className="eyebrow">Operations</p><h1>Dashboard</h1></div><span className="demo-chip">Prototype data</span></div>
+        <div className="admin-title-row"><div><p className="eyebrow">Operations</p><h1>Dashboard</h1></div></div>
         <section className="metrics-grid" aria-label="Clamp and payment summary">
           {metrics.map((metric) => <article className="metric" key={metric.label}><p>{metric.label}</p><strong>{metric.value}</strong></article>)}
         </section>
         <section className="admin-section device-status-section" aria-label="Device status">
           <div className="section-heading"><div><Radio size={18} /><h2>Devices</h2></div><span>Offline after 3 min without a heartbeat</span></div>
-          {devices.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Clamp</th><th>Device</th><th>Status</th><th>Last seen</th><th>Signal</th><th>Lock</th></tr></thead><tbody>{devices.map((device) => <tr key={device.id}><td>{device.clampCode}</td><td>{device.deviceId}</td><td><span className={`status-pill device-${device.health.toLowerCase()}`}>{device.health === "NEVER" ? "Never connected" : device.health === "ONLINE" ? "Online" : "Offline"}</span></td><td>{formatDateTime(device.lastSeenAt)}</td><td>{device.rssi == null ? "—" : `${device.rssi} dBm`}</td><td>{device.lockState ?? "—"}</td></tr>)}</tbody></table></div> : <p className="empty-state">No clamp has a device ID yet.</p>}
+          {devices.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Clamp</th><th>Device</th><th>Status</th><th>Last seen</th><th>Signal</th><th>Lock</th></tr></thead><tbody>{devices.map((device) => <tr key={device.id}><td className="code-cell">{device.clampCode}</td><td className="code-cell">{device.deviceId}</td><td><span className={`status-pill device-${device.health.toLowerCase()}`}>{device.health === "NEVER" ? "Never connected" : device.health === "ONLINE" ? "Online" : "Offline"}</span></td><td>{formatDateTime(device.lastSeenAt)}</td><td>{device.rssi == null ? "—" : `${device.rssi} dBm`}</td><td>{device.lockState ?? "—"}</td></tr>)}</tbody></table></div> : <p className="empty-state">No clamp has a device ID yet.</p>}
         </section>
         <div className="dashboard-columns">
           <section className="admin-section">
@@ -52,7 +52,7 @@ export default async function AdminDashboardPage() {
           <section className="admin-section">
             <div className="section-heading"><div><Banknote size={18} /><h2>Recent payments</h2></div><span>{data.payments.length} records</span></div>
             {data.payments.length ? <div className="payment-list">{data.payments.map((payment) => <div className="payment-item" key={payment.id}><div><strong>{payment.paymentReference}</strong><small>{payment.clampCode} · {payment.vehicleRegistration}</small></div><div className="payment-value"><strong>{formatRM(payment.amount)}</strong><small>{paymentStatusLabel(payment.paymentStatus)}{payment.simulated ? " · Simulated" : ""}</small></div></div>)}</div> : <p className="empty-state">No payments have been recorded.</p>}
-            <div className="prototype-note"><AlertTriangle size={16} /><span>Payment figures are prototype records. Payment success never releases a clamp.</span></div>
+            <div className="prototype-note"><AlertTriangle size={16} /><span>Payment success never releases a clamp. An officer records each physical removal.</span></div>
           </section>
         </div>
       </div>

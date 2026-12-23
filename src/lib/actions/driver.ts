@@ -6,7 +6,9 @@ import { OpError, rethrowIfRedirect } from "@/lib/errors";
 import { commit, dataMode } from "@/lib/db/engine";
 import { completeSimulatedPayment, failSimulatedPayment, openDriverSession, savePayer } from "@/lib/db/logic";
 import { openVerifiedDriver } from "@/lib/driver";
-import { driverClientId, setDriverSession } from "@/lib/auth";
+import { driverClientId, readDriverSession, setDriverSession } from "@/lib/auth";
+import { recordDriverAssistance } from "@/lib/device";
+import { sendDeviceTelegram } from "@/lib/telegram";
 import { tooManyAttempts } from "@/lib/rate-limit";
 import { hashToken, newToken } from "@/lib/crypto";
 import { appUrl } from "@/lib/format";
@@ -77,6 +79,60 @@ export async function openDriverSessionAction(clampToken: string | null, _previo
     if (error instanceof OpError) return { error: error.message };
     if (isSupabaseDatabaseError(error)) return { error: "Vehicle verification is unavailable right now. Please try again." };
     return { error: "Vehicle verification is unavailable right now. Please try again." };
+  }
+}
+
+const HELP_MESSAGES = {
+  ACCEPTED: "Your request has been sent. An officer has been notified and will come to the clamp. Please stay near your vehicle.",
+  DEDUPED: "Help has already been requested for this clamp. An officer has been notified. Please stay near your vehicle.",
+  RATE_LIMITED: "Too many help requests from this device. Please wait a few minutes before trying again.",
+  UNAVAILABLE: "Help cannot be requested for this clamp online. Please contact the officer on site.",
+} as const;
+
+/**
+ * Driver "Seek for Help". The clamp comes only from what the driver already holds:
+ * the fixed QR token on the clamp (`clampToken`), or, with `clampToken === null`, the
+ * plate-verified session in this browser's HttpOnly cookie. A typed Clamp ID is never
+ * accepted, so nobody can page officers about a clamp they are not standing at.
+ * The officer is told through the assistance list and the existing ASSIST Telegram
+ * message; the driver only ever sees one of the four HELP_MESSAGES.
+ */
+// Bound to the clamp token in the page; the form's previous state and fields are not read.
+export async function requestHelpAction(clampToken: string | null): Promise<ActionState> {
+  try {
+    const keys = await clientKeys();
+    if (tooManyAttempts(`assist:${keys.cookieKey}`, 3, 15 * 60 * 1000) || tooManyAttempts(`assist:${keys.ipKey}`, 10, 15 * 60 * 1000)) {
+      return { error: HELP_MESSAGES.RATE_LIMITED };
+    }
+    let sessionToken: string | null = null;
+    let registration: string | null = null;
+    if (clampToken === null) {
+      // An expired fine still counts: the vehicle is clamped and can no longer be paid online.
+      const verified = await openVerifiedDriver();
+      if (verified.kind === "none") return { error: "Your session has ended. Scan the clamp QR to request help." };
+      const session = await readDriverSession();
+      sessionToken = verified.sessionToken;
+      registration = session?.registration ?? null;
+    } else if (!QR_TOKEN.test(clampToken)) {
+      return { error: HELP_MESSAGES.UNAVAILABLE };
+    }
+
+    const result = await recordDriverAssistance({
+      clampToken, sessionToken, registration, clientKeys: [keys.cookieKey, keys.ipKey],
+    });
+    if (result.status === "ACCEPTED") {
+      if (result.notify) {
+        const sent = await sendDeviceTelegram(result.notify);
+        if (!sent.notified) console.warn("[assist] telegram not sent:", sent.error);
+      }
+      return { notice: HELP_MESSAGES.ACCEPTED };
+    }
+    if (result.status === "DEDUPED") return { notice: HELP_MESSAGES.DEDUPED };
+    if (result.status === "RATE_LIMITED") return { error: HELP_MESSAGES.RATE_LIMITED };
+    return { error: HELP_MESSAGES.UNAVAILABLE };
+  } catch (error) {
+    console.error("[assist]", error instanceof Error ? error.message : error);
+    return { error: "Help could not be requested right now. Please contact the officer on site." };
   }
 }
 

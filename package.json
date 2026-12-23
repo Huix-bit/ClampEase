@@ -7,7 +7,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:telegram": "node --test scripts/test-telegram-message.mjs",
+    "test:device": "node --test scripts/test-device-events.mjs",
+    "test:uat": "node --test scripts/test-uat-fixes.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

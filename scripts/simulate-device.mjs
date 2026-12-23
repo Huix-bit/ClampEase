@@ -85,5 +85,7 @@ if (import.meta.url === `file://${process.argv[1].replace(/\\/g, "/")}` || proce
     if (result.http >= 400) failed = true;
     console.log(options.json ? JSON.stringify(result) : `${event.padEnd(17)} HTTP ${result.http}  ${JSON.stringify(result.body)}`);
   }
-  process.exit(failed ? 1 : 0);
+  // Set the exit code instead of calling process.exit(): on Node 24 / Windows an immediate
+  // exit after fetch() can abort with a libuv assertion (seen as exit code 127).
+  process.exitCode = failed ? 1 : 0;
 }

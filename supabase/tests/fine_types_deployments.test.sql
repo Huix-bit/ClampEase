@@ -12,8 +12,8 @@ select is(
    where oid in ('public.create_fine_type(text,text,numeric)'::regprocedure, 'public.update_fine_type(uuid,text,numeric)'::regprocedure,
                  'public.set_fine_type_active(uuid,boolean)'::regprocedure, 'public.register_clamp(text,text,text,text)'::regprocedure,
                  'public.update_clamp_device(uuid,text)'::regprocedure,
-                 'public.deploy_clamp(uuid,uuid,text,text,date)'::regprocedure,
-                 'public.update_deployment_details(uuid,uuid,text,text,date)'::regprocedure,
+                 'public.deploy_clamp(uuid,uuid,text,text,date,text,text,text,text)'::regprocedure,
+                 'public.update_deployment_details(uuid,uuid,text,text,date,text,text,text,text)'::regprocedure,
                  'public.confirm_physical_lock(uuid)'::regprocedure)
      and prosecdef and proconfig = array['search_path=""']
      and proowner = (select oid from pg_roles where rolname = 'postgres')),
@@ -24,8 +24,8 @@ select is(
   (select count(*)::int
    from unnest(array['public.create_fine_type(text,text,numeric)', 'public.update_fine_type(uuid,text,numeric)',
                      'public.set_fine_type_active(uuid,boolean)', 'public.register_clamp(text,text,text,text)', 'public.update_clamp_device(uuid,text)',
-                     'public.deploy_clamp(uuid,uuid,text,text,date)',
-                     'public.update_deployment_details(uuid,uuid,text,text,date)',
+                     'public.deploy_clamp(uuid,uuid,text,text,date,text,text,text,text)',
+                     'public.update_deployment_details(uuid,uuid,text,text,date,text,text,text,text)',
                      'public.confirm_physical_lock(uuid)']) as f(sig)
    cross join (values ('public', false), ('anon', false), ('authenticated', true), ('service_role', false)) as r(role_name, allowed)
    where has_function_privilege(r.role_name, f.sig, 'EXECUTE') is distinct from r.allowed),
@@ -36,8 +36,8 @@ select is(to_regprocedure('public.create_clamp_deployment(text,text,text,text,te
 select is(to_regprocedure('public.update_clamp_deployment(uuid,text,text,text,numeric,date,uuid,text,text,timestamptz)'), null, 'the client-amount update_clamp_deployment was dropped');
 select is(
   (select count(*)::int from pg_proc, unnest(proargnames) as a(name)
-   where oid in ('public.deploy_clamp(uuid,uuid,text,text,date)'::regprocedure,
-                 'public.update_deployment_details(uuid,uuid,text,text,date)'::regprocedure)
+   where oid in ('public.deploy_clamp(uuid,uuid,text,text,date,text,text,text,text)'::regprocedure,
+                 'public.update_deployment_details(uuid,uuid,text,text,date,text,text,text,text)'::regprocedure)
      and a.name in ('p_fine_amount', 'p_fine_description', 'p_officer_id')),
   0,
   'deployment RPCs take no fine amount, description or officer id'
@@ -51,7 +51,7 @@ select is(
   'clients cannot write fine_types directly'
 );
 select is(has_table_privilege('anon', 'public.fine_types', 'SELECT'), false, 'anon cannot read fine_types');
-select is((select count(*)::int from public.fine_types where is_sample and active), 8, 'eight active sample fine types are seeded');
+select is((select count(*)::int from public.fine_types where is_sample and active), 7, 'seven active sample fine types remain (NO-COUPON retired by Migration 020)');
 
 -- Fixtures.
 insert into auth.users (
@@ -76,7 +76,7 @@ select throws_ok($$select public.update_fine_type((select id from ids where name
 select throws_ok($$select public.set_fine_type_active((select id from ids where name = 'no_parking'), false)$$, '42501', 'Staff authentication required', 'an OFFICER cannot deactivate fine types');
 select throws_ok($$update public.fine_types set amount_rm = 1 where code = 'NO-PARKING'$$, '42501', null, 'an OFFICER cannot UPDATE fine_types directly');
 select throws_ok($$select public.register_clamp('CE-OFF-001', null, repeat('0', 64), 'cipher')$$, '42501', 'Staff authentication required', 'an OFFICER cannot add clamps to the inventory');
-select is((select count(*)::int from public.fine_types), 8, 'an OFFICER reads the active fine types');
+select is((select count(*)::int from public.fine_types), 7, 'an OFFICER reads only the seven active fine types');
 reset role;
 select is((select amount_rm from public.fine_types where code = 'NO-PARKING'), 100.00::numeric, 'refused OFFICER calls left the fine type unchanged');
 

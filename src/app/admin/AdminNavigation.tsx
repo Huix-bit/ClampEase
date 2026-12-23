@@ -1,74 +1,102 @@
-import Link from "next/link";
+import StaffBreadcrumbs, { type Crumb } from "./StaffBreadcrumbs";
+import StaffSidebar, { type NavEntry } from "./StaffSidebar";
 
-type Tab = { key: string; label: string; href: string; adminOnly?: boolean };
+/**
+ * Staff navigation model: one persistent sidebar per role, built only from routes
+ * that already exist. Role access is still enforced by each page (ADMIN-only
+ * sections 404 for officers); hiding a link here is presentation only.
+ */
 
-/** Six top-level tabs; OFFICER sees five (no Management). */
-const TOP_TABS: Tab[] = [
+const ADMIN_NAV: NavEntry[] = [
   { key: "dashboard", label: "Dashboard", href: "/admin/dashboard" },
-  { key: "clamps", label: "Clamps", href: "/admin/clamps" },
+  {
+    key: "clamp-management", label: "Clamp Management", children: [
+      { key: "clamps", label: "Overview", href: "/admin/clamps" },
+      { key: "inventory", label: "Inventory", href: "/admin/clamps/inventory" },
+      { key: "vehicles", label: "Deployments", href: "/admin/clamps#vehicles" },
+      { key: "release", label: "Release", href: "/admin/clamps/release" },
+    ],
+  },
   { key: "payments", label: "Payments", href: "/admin/payments" },
+  { key: "staff", label: "Users", href: "/admin/management/staff" },
+  { key: "officers", label: "Officers", href: "/admin/management/staff?role=OFFICER" },
+  { key: "fine-types", label: "Fine Types", href: "/admin/management/fine-types" },
   { key: "alerts", label: "Alerts", href: "/admin/alerts" },
-  { key: "management", label: "Management", href: "/admin/management/staff", adminOnly: true },
+  { key: "activity", label: "Activity logs", href: "/admin/management/activity" },
   { key: "settings", label: "Settings", href: "/admin/settings" },
 ];
 
-/** Sub-tabs per group. Inventory and every Management tab are ADMIN only. */
-const SUB_TABS: Record<string, Tab[]> = {
-  clamps: [
-    { key: "clamps", label: "Active", href: "/admin/clamps" },
-    { key: "release", label: "Release", href: "/admin/clamps/release" },
-    { key: "inventory", label: "Inventory", href: "/admin/clamps/inventory", adminOnly: true },
-  ],
-  management: [
-    { key: "staff", label: "Staff", href: "/admin/management/staff", adminOnly: true },
-    { key: "fine-types", label: "Fine types", href: "/admin/management/fine-types", adminOnly: true },
-    { key: "activity", label: "Activity logs", href: "/admin/management/activity", adminOnly: true },
-  ],
-};
+const OFFICER_NAV: NavEntry[] = [
+  { key: "dashboard", label: "Dashboard", href: "/admin/dashboard" },
+  {
+    key: "clamp-operations", label: "Clamp Operations", children: [
+      // Same label as ADMIN and the page title ("Clamp overview"); "Inventory" is the ADMIN-only list.
+      { key: "clamps", label: "Overview", href: "/admin/clamps" },
+      { key: "deploy", label: "Deploy Clamp", href: "/admin/clamps/new" },
+      { key: "release", label: "Release Clamp", href: "/admin/clamps/release" },
+    ],
+  },
+  { key: "alerts", label: "Alerts", href: "/admin/alerts" },
+  { key: "assistance", label: "Assistance Requests", href: "/admin/alerts#assistance" },
+  { key: "settings", label: "My account", href: "/admin/settings" },
+];
 
 /** Section keys whose pages 404 for non-ADMIN staff. */
 export const ADMIN_ONLY_SECTIONS: ReadonlySet<string> = new Set(["inventory", "fine-types", "staff", "activity", "management"]);
 
-/** Maps any page key (including detail-page keys) to its top-level tab. */
-function groupOf(active: string) {
-  if (["clamps", "vehicles", "release", "inventory"].includes(active)) return "clamps";
-  if (["staff", "fine-types", "activity", "management"].includes(active)) return "management";
+/** Canonical URL of each list section (search forms submit here). */
+const SECTION_PATHS: Record<string, string> = {
+  clamps: "/admin/clamps",
+  inventory: "/admin/clamps/inventory",
+  release: "/admin/clamps/release",
+  staff: "/admin/management/staff",
+  "fine-types": "/admin/management/fine-types",
+  activity: "/admin/management/activity",
+};
+
+export function sectionPath(section: string) {
+  return SECTION_PATHS[section] ?? `/admin/${section}`;
+}
+
+function navFor(isAdmin: boolean) {
+  return isAdmin ? ADMIN_NAV : OFFICER_NAV;
+}
+
+/** Page key -> the sidebar item it belongs to (detail pages map to their list). */
+function activeItem(active: string, isAdmin: boolean) {
+  if (active === "management") return "staff";
+  // Officers have no separate Deployments item: vehicle records sit under their clamp list.
+  if (active === "vehicles" && !isAdmin) return "clamps";
   return active;
 }
 
-/** Canonical URL of a list section. */
-export function sectionPath(section: string) {
-  for (const tabs of Object.values(SUB_TABS)) {
-    const tab = tabs.find((item) => item.key === section);
-    if (tab) return tab.href;
-  }
-  return `/admin/${section}`;
-}
-
-function visible(tabs: Tab[], isAdmin: boolean) {
-  return tabs.filter((tab) => isAdmin || !tab.adminOnly);
-}
-
+/** Persistent left sidebar (top menu button on small screens). */
 export default function AdminNavigation({ active, isAdmin = false }: { active: string; isAdmin?: boolean }) {
-  const group = groupOf(active);
-  return (
-    <nav className="admin-nav" aria-label="Admin sections">
-      {visible(TOP_TABS, isAdmin).map((tab) => (
-        <Link key={tab.key} href={tab.href} aria-current={group === tab.key ? "page" : undefined}>{tab.label}</Link>
-      ))}
-    </nav>
-  );
+  return <StaffSidebar entries={navFor(isAdmin)} active={activeItem(active, isAdmin)} roleLabel={isAdmin ? "Admin" : "Officer"} />;
 }
 
-/** Second row of tabs for the Clamps and Management groups; renders nothing elsewhere. */
-export function AdminSubNavigation({ active, isAdmin = false }: { active: string; isAdmin?: boolean }) {
-  const tabs = visible(SUB_TABS[groupOf(active)] ?? [], isAdmin);
-  if (tabs.length < 2) return null;
-  return (
-    <nav className="admin-subnav" aria-label="Section tabs">
-      {tabs.map((tab) => (
-        <Link key={tab.key} href={tab.href} aria-current={active === tab.key ? "page" : undefined}>{tab.label}</Link>
-      ))}
-    </nav>
-  );
+/** Group label and item label/href for a page key, for breadcrumbs. */
+function locate(active: string, isAdmin: boolean) {
+  const key = activeItem(active, isAdmin);
+  for (const entry of navFor(isAdmin)) {
+    if (entry.key === key && entry.href) return { group: null, item: entry };
+    const child = entry.children?.find((item) => item.key === key);
+    if (child) return { group: entry, item: child };
+  }
+  return null;
+}
+
+/**
+ * Breadcrumb trail: Dashboard > [group] > page [> record]. Pass `current` on a
+ * detail page; the list page then becomes a link that restores its last search.
+ */
+export function AdminSubNavigation({ active, isAdmin = false, current }: { active: string; isAdmin?: boolean; current?: string }) {
+  const found = locate(active, isAdmin);
+  const crumbs: Crumb[] = [];
+  if (active !== "dashboard") crumbs.push({ label: "Dashboard", href: "/admin/dashboard" });
+  if (found?.group) crumbs.push({ label: found.group.label });
+  if (found?.item) crumbs.push(current ? { label: found.item.label, href: found.item.href } : { label: found.item.label });
+  if (current) crumbs.push({ label: current });
+  if (crumbs.length < 2) return null;
+  return <StaffBreadcrumbs crumbs={crumbs} rememberList={!current} />;
 }

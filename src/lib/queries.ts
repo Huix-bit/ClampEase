@@ -1,7 +1,7 @@
 import "server-only";
 import { decryptToken, hashToken } from "@/lib/crypto";
 import { dataMode, read } from "@/lib/db/engine";
-import { activeFineTypes, allFineTypes, clampInventory, clampQrToken, currentDeployment, deployableClamps, localStaffDirectory, paymentBySessionToken, publicProfile } from "@/lib/db/logic";
+import { activeFineTypes, allFineTypes, clampInventory, clampQrToken, currentDeployment, deployableClamps, localStaffDirectory, paymentBySessionToken, presentedDeployment, publicProfile } from "@/lib/db/logic";
 import { appUrl } from "@/lib/format";
 import { normaliseRegistration } from "@/lib/registration";
 import { DEVICE_OFFLINE_MS } from "@/lib/types";
@@ -49,7 +49,8 @@ function userName(db: DatabaseShape, userId: string | null) {
 }
 
 function clampRow(db: DatabaseShape, clamp: Clamp): ClampRow {
-  const current = currentDeployment(db, clamp.id);
+  // A clamp returned to service lists no vehicle; its past deployments stay under Vehicle records.
+  const current = presentedDeployment(db, clamp);
   return {
     id: clamp.id,
     clampCode: clamp.clampCode,
@@ -208,7 +209,8 @@ export async function clampDetail(id: string) {
   const detail = await read((db) => {
     const clamp = db.clamps.find((item) => item.id === id);
     if (!clamp) return null;
-    const current = currentDeployment(db, clamp.id);
+    // Display only: `vehicles`, `payments` and `activity` below keep the full history.
+    const current = presentedDeployment(db, clamp);
     const vehicles = db.vehicleRecords
       .filter((record) => record.clampId === clamp.id)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -418,6 +420,8 @@ export async function driverContext(sessionToken: string, verifiedRegistration?:
       paymentId: String(row.payment_id), tokenHash: hashToken(sessionToken), clampStatus: row.clamp_status as ClampStatus,
       clampCode: String(row.clamp_code), vehicleRegistration: String(row.vehicle_registration),
       vehicleDetails: String(row.vehicle_details), fineDescription: String(row.fine_description), fineAmount: Number(row.fine_amount),
+      // Returned from Migration 024; absent (null) before it is applied.
+      parkingNo: typeof row.parking_no === "string" && row.parking_no.trim() ? row.parking_no.trim() : null,
       deploymentDate: String(row.deployment_date), paymentStatus: row.payment_status as PaymentStatus,
       officerName: String(row.officer_name || "Officer"), payerName: null,
       payerPhone: null, payerEmail: null,
@@ -442,6 +446,7 @@ export async function driverContext(sessionToken: string, verifiedRegistration?:
       vehicleDetails: vehicle.vehicleDetails,
       fineDescription: vehicle.fineDescription,
       fineAmount: payment.amount,
+      parkingNo: vehicle.parkingNo?.trim() || null,
       deploymentDate: vehicle.deploymentDate,
       paymentStatus: payment.paymentStatus,
       officerName: officer?.fullName ?? "Officer",
