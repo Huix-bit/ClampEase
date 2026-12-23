@@ -3,22 +3,70 @@ import { formatDateTime, formatRM } from "@/lib/format";
 import type { DeviceNotification } from "@/lib/types";
 
 const TITLES: Record<DeviceNotification["kind"], string> = {
-  VIBRATION_DETECTED: "ClampEase TAMPER alert: vibration detected",
+  VIBRATION_DETECTED: "🚨 WARNING! VANDALISM / VIBRATION DETECTED",
   UNAUTHORISED_UNLOCK: "ClampEase ALERT: unauthorised unlock",
   ASSIST: "ClampEase: driver requested assistance",
 };
 
-/** One message per alert-worthy device event, with the current deployment details. */
+/** Rule under the title of every device notification. */
+const SEPARATOR = "━".repeat(15);
+
+type Deployment = NonNullable<DeviceNotification["deployment"]>;
+
+const NOT_PROVIDED = "Not provided";
+const shown = (value: string | null | undefined) => (typeof value === "string" && value.trim()) || NOT_PROVIDED;
+const TELEGRAM_API = "https://api.telegram.org";
+
+/**
+ * All five vehicle lines, always, from the current deployment (or "Not provided"
+ * when there is none). Deployments recorded before Migration 021 have no brand,
+ * model or colour: their free-text vehicle_details is added as an extra line.
+ */
+function vehicleLines(deployment: Deployment | null) {
+  const structured = [deployment?.vehicleBrand, deployment?.vehicleModel, deployment?.vehicleColour].some((value) => shown(value) !== NOT_PROVIDED);
+  const legacyDetails = deployment && !structured ? shown(deployment.vehicleDetails) : NOT_PROVIDED;
+  return [
+    `🅿️ Parking No.: ${shown(deployment?.parkingNo)}`,
+    `🔢 Vehicle Plate: ${shown(deployment?.plate)}`,
+    `🚗 Car Brand: ${shown(deployment?.vehicleBrand)}`,
+    `🚘 Car Model: ${shown(deployment?.vehicleModel)}`,
+    `🎨 Vehicle Colour: ${shown(deployment?.vehicleColour)}`,
+    ...(legacyDetails !== NOT_PROVIDED ? [`Vehicle details: ${legacyDetails}`] : []),
+  ];
+}
+
+/**
+ * Telegram Bot API base URL. TELEGRAM_API_BASE (a local fake server for tests) is
+ * ignored on Vercel Production, so the bot token can only ever go to Telegram there.
+ */
+function telegramApiBase() {
+  const override = process.env.TELEGRAM_API_BASE?.trim();
+  if (!override || process.env.VERCEL_ENV === "production") return TELEGRAM_API;
+  return override.replace(/\/+$/, "");
+}
+
+/**
+ * One message per alert-worthy device event (VIBRATION_DETECTED, ASSIST and
+ * UNAUTHORISED_UNLOCK share this layout), with the clamp's current deployment read
+ * from the database. Nothing here comes from the device.
+ */
 export function deviceNotificationText(input: DeviceNotification) {
   const deployment = input.deployment;
-  return [
-    TITLES[input.kind],
-    `Clamp: ${input.clampCode} (${input.clampStatus.replaceAll("_", " ")})`,
-    deployment ? `Vehicle: ${deployment.plate} · ${deployment.vehicleDetails || "no details"}` : "Vehicle: no active deployment",
-    deployment ? `Fine: ${deployment.fineDescription} · ${formatRM(deployment.fineAmount)}` : null,
-    `Time: ${formatDateTime(input.occurredAt)}`,
-    input.kind === "ASSIST" ? "Contact the driver at the clamp." : "Check the clamp on site. The device never releases a clamp.",
-  ].filter(Boolean).join("\n");
+  const sections = [
+    [TITLES[input.kind], SEPARATOR],
+    [
+      `🆔 Clamp ID: ${shown(input.clampCode)}`,
+      `Clamp status: ${shown(String(input.clampStatus ?? "").replaceAll("_", " "))}`,
+      ...(deployment ? [] : ["Deployment: none active"]),
+    ],
+    vehicleLines(deployment),
+    [
+      ...(deployment ? [`Fine: ${deployment.fineDescription} · ${formatRM(deployment.fineAmount)}`] : []),
+      `Time: ${formatDateTime(input.occurredAt)}`,
+    ],
+    [input.kind === "ASSIST" ? "Contact the driver at the clamp." : "Check the clamp on site. The device never releases a clamp."],
+  ];
+  return sections.map((lines) => lines.join("\n")).join("\n\n");
 }
 
 /**
@@ -32,9 +80,8 @@ export async function sendDeviceTelegram(input: DeviceNotification) {
   if (!input.telegramEnabled) return { notified: false, error: "Telegram notifications are turned off in Settings." };
   if (!token || !chatId) return { notified: false, error: "Telegram is not configured on the server." };
 
-  const base = (process.env.TELEGRAM_API_BASE || "https://api.telegram.org").replace(/\/$/, "");
   try {
-    const response = await fetch(`${base}/bot${token}/sendMessage`, {
+    const response = await fetch(`${telegramApiBase()}/bot${token}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ chat_id: chatId, text: deviceNotificationText(input) }),

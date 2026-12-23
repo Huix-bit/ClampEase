@@ -3,11 +3,11 @@
 #pragma once
 
 // Wi-Fi network the clamp joins.
-#define WIFI_SSID     "your-wifi-name"
+#define WIFI_SSID     "your-wifi-network-name"
 #define WIFI_PASSWORD "your-wifi-password"
 
 // From the admin portal: Clamps > Inventory > Device (shown once when issued).
-#define DEVICE_ID     "ESP32-DEMO-01"
+#define DEVICE_ID     "CLAMP-001"
 #define DEVICE_SECRET "paste-the-64-hex-character-secret-here"
 
 // Event endpoint. Keep HTTPS; the firmware verifies the server certificate.

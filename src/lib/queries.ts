@@ -1,7 +1,7 @@
 import "server-only";
 import { decryptToken, hashToken } from "@/lib/crypto";
 import { dataMode, read } from "@/lib/db/engine";
-import { activeFineTypes, allFineTypes, clampInventory, clampQrToken, currentDeployment, deployableClamps, localStaffDirectory, paymentBySessionToken, publicProfile } from "@/lib/db/logic";
+import { activeFineTypes, allFineTypes, clampInventory, clampQrToken, currentDeployment, deployableClamps, localStaffDirectory, paymentBySessionToken, paymentForVehicle, presentedDeployment, publicProfile } from "@/lib/db/logic";
 import { appUrl } from "@/lib/format";
 import { normaliseRegistration } from "@/lib/registration";
 import { DEVICE_OFFLINE_MS } from "@/lib/types";
@@ -49,7 +49,8 @@ function userName(db: DatabaseShape, userId: string | null) {
 }
 
 function clampRow(db: DatabaseShape, clamp: Clamp): ClampRow {
-  const current = currentDeployment(db, clamp.id);
+  // A clamp returned to service lists no vehicle; its past deployments stay under Vehicle records.
+  const current = presentedDeployment(db, clamp);
   return {
     id: clamp.id,
     clampCode: clamp.clampCode,
@@ -156,16 +157,44 @@ export async function clampDirectory(params: { q?: string; status?: string; sort
     if (query) {
       rows = rows.filter((row) => searchable(row.clampCode, query) || searchable(row.vehicleRegistration, query) || (plateQuery && normaliseRegistration(row.vehicleRegistration || "").includes(plateQuery)));
     }
-    const sort = params.sort || "deployed_desc";
-    rows.sort((a, b) => {
-      if (sort === "code_asc") return a.clampCode.localeCompare(b.clampCode);
-      if (sort === "amount_desc") return (b.fineAmount || 0) - (a.fineAmount || 0);
-      const left = a.deploymentDate || "";
-      const right = b.deploymentDate || "";
-      return sort === "deployed_asc" ? left.localeCompare(right) : right.localeCompare(left);
-    });
+    rows.sort(directoryComparator(params.sort));
     return paginate(rows, params.page);
   });
+}
+
+const DIRECTORY_SORTS = ["deployed_desc", "deployed_asc", "code_asc", "amount_desc"] as const;
+type DirectorySort = (typeof DIRECTORY_SORTS)[number];
+
+function directorySort(value: string | undefined): DirectorySort {
+  return (DIRECTORY_SORTS as readonly string[]).includes(value || "") ? (value as DirectorySort) : "deployed_desc";
+}
+
+/**
+ * One ordering for the Clamp overview and its Vehicle records table. Rows without a
+ * deployment date (an AVAILABLE clamp with no open deployment) always go last, for
+ * both directions; ties fall back to the clamp ID so the order never shuffles.
+ */
+function directoryComparator(sortValue: string | undefined) {
+  const sort = directorySort(sortValue);
+  const byCode = (a: { clampCode: string }, b: { clampCode: string }) => a.clampCode.localeCompare(b.clampCode, undefined, { numeric: true });
+  return (a: { clampCode: string; fineAmount: number | null; deploymentDate: string | null }, b: { clampCode: string; fineAmount: number | null; deploymentDate: string | null }) => {
+    if (sort === "code_asc") return byCode(a, b);
+    if (sort === "amount_desc") return (b.fineAmount ?? -1) - (a.fineAmount ?? -1) || byCode(a, b);
+    const left = a.deploymentDate || "";
+    const right = b.deploymentDate || "";
+    if (!left || !right) return (left ? 0 : 1) - (right ? 0 : 1) || byCode(a, b);
+    return (sort === "deployed_asc" ? left.localeCompare(right) : right.localeCompare(left)) || byCode(a, b);
+  };
+}
+
+/**
+ * The clamp status a vehicle record stands for: the clamp's own status while the
+ * record is the clamp's presented deployment, otherwise RELEASED (that vehicle was
+ * released and the clamp has moved on). Same rule as the driver receipt view.
+ */
+function deploymentStatus(db: DatabaseShape, clamp: Clamp | undefined, recordId: string): ClampStatus {
+  if (!clamp) return "RELEASED";
+  return presentedDeployment(db, clamp).vehicle?.id === recordId ? clamp.status : "RELEASED";
 }
 
 /** Deployment form choices: AVAILABLE clamps without an open deployment, and active fine types. */
@@ -208,7 +237,8 @@ export async function clampDetail(id: string) {
   const detail = await read((db) => {
     const clamp = db.clamps.find((item) => item.id === id);
     if (!clamp) return null;
-    const current = currentDeployment(db, clamp.id);
+    // Display only: `vehicles`, `payments` and `activity` below keep the full history.
+    const current = presentedDeployment(db, clamp);
     const vehicles = db.vehicleRecords
       .filter((record) => record.clampId === clamp.id)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -263,11 +293,11 @@ export async function clampQrUrl(id: string): Promise<{ url: string | null; unav
   return { url: token ? `${appUrl()}/pay/${token}` : null, unavailable: false };
 }
 
-export async function vehicleDirectory(params: { q?: string; status?: string; page?: string }) {
+export async function vehicleDirectory(params: { q?: string; status?: string; sort?: string; page?: string }) {
   return read((db) => {
     let rows: VehicleRow[] = db.vehicleRecords.map((record) => {
       const clamp = db.clamps.find((item) => item.id === record.clampId);
-      const payment = db.payments.find((item) => item.vehicleRecordId === record.id);
+      const payment = paymentForVehicle(db, record.id);
       return {
         id: record.id,
         vehicleRegistration: record.vehicleRegistration,
@@ -279,13 +309,15 @@ export async function vehicleDirectory(params: { q?: string; status?: string; pa
         deploymentDate: record.deploymentDate,
         paymentStatus: payment?.paymentStatus ?? null,
         clampStatus: clamp?.status ?? "AVAILABLE",
+        deploymentStatus: deploymentStatus(db, clamp, record.id),
       };
     });
-    if (params.status && params.status !== "ALL") rows = rows.filter((row) => row.clampStatus === params.status || row.paymentStatus === params.status);
+    // Filter by what each record is, not by what its clamp is doing now.
+    if (params.status && params.status !== "ALL") rows = rows.filter((row) => row.deploymentStatus === params.status);
     const query = params.q?.trim() || "";
     const plate = normaliseRegistration(query);
     if (query) rows = rows.filter((row) => searchable(row.vehicleRegistration, query) || searchable(row.clampCode, query) || (plate && normaliseRegistration(row.vehicleRegistration).includes(plate)));
-    rows.sort((a, b) => b.deploymentDate.localeCompare(a.deploymentDate));
+    rows.sort(directoryComparator(params.sort));
     return paginate(rows, params.page);
   });
 }
@@ -418,6 +450,8 @@ export async function driverContext(sessionToken: string, verifiedRegistration?:
       paymentId: String(row.payment_id), tokenHash: hashToken(sessionToken), clampStatus: row.clamp_status as ClampStatus,
       clampCode: String(row.clamp_code), vehicleRegistration: String(row.vehicle_registration),
       vehicleDetails: String(row.vehicle_details), fineDescription: String(row.fine_description), fineAmount: Number(row.fine_amount),
+      // Returned from Migration 024; absent (null) before it is applied.
+      parkingNo: typeof row.parking_no === "string" && row.parking_no.trim() ? row.parking_no.trim() : null,
       deploymentDate: String(row.deployment_date), paymentStatus: row.payment_status as PaymentStatus,
       officerName: String(row.officer_name || "Officer"), payerName: null,
       payerPhone: null, payerEmail: null,
@@ -442,6 +476,7 @@ export async function driverContext(sessionToken: string, verifiedRegistration?:
       vehicleDetails: vehicle.vehicleDetails,
       fineDescription: vehicle.fineDescription,
       fineAmount: payment.amount,
+      parkingNo: vehicle.parkingNo?.trim() || null,
       deploymentDate: vehicle.deploymentDate,
       paymentStatus: payment.paymentStatus,
       officerName: officer?.fullName ?? "Officer",

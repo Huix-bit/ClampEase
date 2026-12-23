@@ -34,7 +34,7 @@ export async function createSeed() {
   const createdAt = daysAgo(30).toISOString();
   const db: DatabaseShape = {
     profiles: [
-      profile(AMIRAH, "Amirah Hassan", "amirah.hassan@clampease.test", "ADMIN", passwordHash, createdAt),
+      profile(AMIRAH, "Amirah Hassan", "admin123@gmail.com", "ADMIN", passwordHash, createdAt),
       profile(DANIEL, "Daniel Wong", "daniel.wong@clampease.test", "OFFICER", passwordHash, createdAt),
       profile(NURUL, "Nurul Izzati", "nurul.izzati@clampease.test", "OFFICER", passwordHash, createdAt),
     ],
@@ -54,13 +54,14 @@ export async function createSeed() {
   ];
   for (const [code, deviceId] of inventory) addClamp(db, AMIRAH, code, deviceId, daysAgo(30));
 
+  // Structured vehicle fields (Migration 021); an empty details summary is filled from them.
   const deployments = [
-    { code: "CE-CLP-001", plate: "ABC 1234", details: "Perodua Myvi, silver", fine: "NO-PARKING", officer: DANIEL, when: daysAgo(0) },
-    { code: "CE-CLP-002", plate: "BKD 9081", details: "Honda City, white", fine: "EMERGENCY", officer: DANIEL, when: daysAgo(1) },
-    { code: "CE-CLP-003", plate: "JHR 5520", details: "Proton Saga, red", fine: "OVERSTAY", officer: NURUL, when: daysAgo(6) },
-    { code: "CE-CLP-005", plate: "QTR 4412", details: "Toyota Vios, black", fine: "DOUBLE-PARK", officer: DANIEL, when: daysAgo(2) },
-    { code: "CE-CLP-006", plate: "VBH 3309", details: "Mazda 3, blue", fine: "BUS-LANE", officer: NURUL, when: daysAgo(3) },
-    { code: "CE-CLP-007", plate: "KLM 7781", details: "Nissan Almera, grey", fine: "NO-PARKING", officer: NURUL, when: daysAgo(20) },
+    { code: "CE-CLP-001", plate: "ABC 1234", parking: "A-03", brand: "Perodua", model: "Myvi", colour: "Silver", fine: "NO-PARKING", officer: DANIEL, when: daysAgo(0) },
+    { code: "CE-CLP-002", plate: "BKD 9081", parking: "A-11", brand: "Honda", model: "City", colour: "White", fine: "EMERGENCY", officer: DANIEL, when: daysAgo(1) },
+    { code: "CE-CLP-003", plate: "JHR 5520", parking: "", brand: "Proton", model: "Saga", colour: "Red", fine: "OVERSTAY", officer: NURUL, when: daysAgo(6) },
+    { code: "CE-CLP-005", plate: "QTR 4412", parking: "B-12", brand: "Toyota", model: "Vios", colour: "Black", fine: "DOUBLE-PARK", officer: DANIEL, when: daysAgo(2) },
+    { code: "CE-CLP-006", plate: "VBH 3309", parking: "C-02", brand: "Mazda", model: "3", colour: "Blue", fine: "BUS-LANE", officer: NURUL, when: daysAgo(3) },
+    { code: "CE-CLP-007", plate: "KLM 7781", parking: "", brand: "Nissan", model: "Almera", colour: "Grey", fine: "NO-PARKING", officer: NURUL, when: daysAgo(20) },
   ];
 
   for (const item of deployments) {
@@ -71,7 +72,11 @@ export async function createSeed() {
       clampId: clamp.id,
       fineTypeId: fineType.id,
       vehicleRegistration: item.plate,
-      vehicleDetails: item.details,
+      vehicleDetails: "",
+      parkingNo: item.parking,
+      vehicleBrand: item.brand,
+      vehicleModel: item.model,
+      vehicleColour: item.colour,
       deploymentDate: todayInKualaLumpur(item.when),
     }, item.officer, item.when);
     recordLock(db, clamp.id, item.officer, "officer", new Date(item.when.getTime() + 15 * 60 * 1000));

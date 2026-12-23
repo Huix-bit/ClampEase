@@ -19,7 +19,7 @@ export async function openVerifiedDriver() {
   if (dataMode() === "supabase") {
     const status = await getDriverSessionStatus(sessionToken);
     if (status === "INVALID") return { kind: "none" as const };
-    if (status === "EXPIRED") return { kind: "expired" as const };
+    if (status === "EXPIRED") return { kind: "expired" as const, sessionToken };
     const identity = await callStaffRpc<string | null>("driver_session_identity", { p_session_token: sessionToken });
     if (!identity || identity !== paymentId) return { kind: "none" as const };
     const context = await driverContext(sessionToken, registration);
@@ -33,8 +33,20 @@ export async function openVerifiedDriver() {
   });
   const context = await driverContext(sessionToken);
   if (!context || context.paymentId !== paymentId) return { kind: "none" as const };
-  if (context.paymentStatus === "EXPIRED") return { kind: "expired" as const };
+  if (context.paymentStatus === "EXPIRED") return { kind: "expired" as const, sessionToken };
   return { kind: "verified" as const, context, sessionToken };
+}
+
+export const RECEIPT_UNAVAILABLE = "Receipt unavailable. Please contact the officer.";
+
+/**
+ * Whether a PAID payment with no receipt link yet may still get one. Only in Supabase
+ * mode, where the receipt can follow the payment shortly. A local demo payment gets
+ * its receipt in the same step, so a missing link there (for example a receipt token
+ * that no longer decrypts) is final and the driver must not be told to wait.
+ */
+export function receiptMayStillArrive() {
+  return dataMode() === "supabase";
 }
 
 /** The per-payment receipt link; it stays valid after the clamp is redeployed. */

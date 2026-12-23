@@ -88,13 +88,33 @@ export interface DeviceNotification {
   kind: "VIBRATION_DETECTED" | "UNAUTHORISED_UNLOCK" | "ASSIST";
   clampCode: string;
   clampStatus: string;
-  deployment: { plate: string; vehicleDetails: string; fineDescription: string; fineAmount: number } | null;
+  deployment: {
+    plate: string;
+    vehicleDetails: string;
+    fineDescription: string;
+    fineAmount: number;
+    /** Migration 021; null for deployments recorded before it. */
+    parkingNo: string | null;
+    vehicleBrand: string | null;
+    vehicleModel: string | null;
+    vehicleColour: string | null;
+  } | null;
   occurredAt: string;
   telegramEnabled: boolean;
 }
 
 export interface DeviceIngestResult {
   status: DeviceIngestStatus;
+  notify: DeviceNotification | null;
+}
+
+/**
+ * Driver "Seek for Help" (Migration 024 request_driver_assistance). Only the status
+ * reaches the driver; `notify` is for the officer Telegram message on the server.
+ */
+export type DriverAssistStatus = "ACCEPTED" | "DEDUPED" | "RATE_LIMITED" | "UNAVAILABLE" | "INVALID";
+export interface DriverAssistResult {
+  status: DriverAssistStatus;
   notify: DeviceNotification | null;
 }
 
@@ -131,6 +151,11 @@ export interface VehicleRecord {
   vehicleRegistration: string;
   vehicleRegistrationNormalized: string;
   vehicleDetails: string;
+  /** Structured vehicle details (Migration 021); null or absent for older deployments. */
+  parkingNo?: string | null;
+  vehicleBrand?: string | null;
+  vehicleModel?: string | null;
+  vehicleColour?: string | null;
   fineDescription: string;
   fineAmount: number;
   deploymentDate: string;
@@ -267,6 +292,8 @@ export interface DatabaseShape {
   fineTypes?: FineType[];
   driverAttempts?: Record<string, DriverAttemptLimit>;
   assistanceRequests?: AssistanceRequest[];
+  /** Local demo mode: driver "Seek for Help" requests per client key in the current window. */
+  driverAssistLimits?: Record<string, { requests: number; windowStartedAt: string }>;
   deviceCredentials?: Record<string, LocalDeviceCredential>;
   /** Local demo mode: "<clampId>:<nonce>" -> received at. */
   deviceNonces?: Record<string, string>;
@@ -303,6 +330,8 @@ export interface VehicleRow {
   deploymentDate: string;
   paymentStatus: PaymentStatus | null;
   clampStatus: ClampStatus;
+  /** The clamp's status while this record is its presented deployment, else RELEASED. */
+  deploymentStatus: ClampStatus;
 }
 
 export interface PaymentRow {

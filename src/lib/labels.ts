@@ -40,7 +40,7 @@ export function alertTypeLabel(type: AlertType) {
 }
 
 export function paymentMethodLabel(method: PaymentMethod | null, simulated: boolean, stripeReference: string | null = null) {
-  if (method === "SIMULATED" || simulated) return "Simulated payment (prototype)";
+  if (method === "SIMULATED" || simulated) return "Simulated payment";
   if (stripeReference && method === "FPX") return "FPX / Online Banking (Stripe)";
   if (stripeReference && method === "CARD") return "Credit or debit card (Stripe)";
   if (stripeReference) return "Online payment (Stripe)";
@@ -83,7 +83,20 @@ export function actionLabel(action: string) {
     REMOVAL_CONFIRMED: "Removal confirmed",
     DRIVER_VERIFIED: "Vehicle verified",
     VERIFICATION_FAILED: "Verification failed",
+    VERIFICATION_LOCKED: "Driver verification locked",
+    CLAMP_QR_ISSUED: "Driver QR issued",
+    CLAMP_QR_ROTATED: "Driver QR replaced",
     PROFILE_UPDATED: "Settings updated",
+    SETTINGS_UPDATED: "System settings updated",
+    STAFF_APPROVED: "Staff approved",
+    STAFF_REVOKED: "Staff access revoked",
+    STAFF_ROLE_CHANGED: "Staff role changed",
   };
-  return labels[action] ?? action;
+  return labels[action] ?? readableCode(action);
+}
+
+/** Fallback for a code without a label: "SOME_NEW_CODE" -> "Some new code". */
+function readableCode(code: string) {
+  const words = code.toLowerCase().split("_").filter(Boolean).join(" ");
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : code;
 }

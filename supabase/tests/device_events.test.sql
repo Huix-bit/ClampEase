@@ -1,10 +1,12 @@
 -- Tests for Migration 018: signed ESP32 device events, device secrets and assistance requests.
+-- Also Migration 021 (vehicle details in notifications) and Migration 023 (no current
+-- deployment after release).
 begin;
 
 create schema if not exists extensions;
 create extension if not exists pgtap with schema extensions;
 
-select plan(63);
+select plan(84);
 
 -- Helpers: sign a body with a secret, and build an event body.
 create function pg_temp.sig(body text, secret text) returns text language sql immutable as
@@ -100,8 +102,10 @@ select ok((select device_booted_at is not null from public.clamps where id = 'd8
 select is((select count(*)::int from public.activity_logs where action = 'DEVICE_BOOT'), 1, 'BOOT is logged');
 
 -- Deploy a vehicle so the clamp has a current deployment (AVAILABLE, unpaid).
-insert into public.vehicle_records (id, clamp_id, vehicle_registration, vehicle_registration_normalized, vehicle_details, fine_description, fine_amount, deployment_date, officer_id)
-values ('d8200000-0000-4000-8000-000000000001', 'd8100000-0000-4000-8000-000000000001', 'DEV 1234', 'DEV1234', 'Perodua Myvi, blue', 'Parking in a no-parking zone', 100.00, current_date, 'd8000000-0000-4000-8000-000000000002');
+insert into public.vehicle_records (id, clamp_id, vehicle_registration, vehicle_registration_normalized, vehicle_details, fine_description, fine_amount, deployment_date, officer_id,
+  parking_no, vehicle_brand, vehicle_model, vehicle_colour)
+values ('d8200000-0000-4000-8000-000000000001', 'd8100000-0000-4000-8000-000000000001', 'DEV 1234', 'DEV1234', 'Perodua Myvi, blue', 'Parking in a no-parking zone', 100.00, current_date, 'd8000000-0000-4000-8000-000000000002',
+  'A-07', 'Perodua', 'Myvi', 'Blue');
 insert into public.payments (clamp_id, vehicle_record_id, payment_reference, session_token_hash, token_ciphertext, amount, expires_at)
 values ('d8100000-0000-4000-8000-000000000001', 'd8200000-0000-4000-8000-000000000001', 'DEV-PAY-1', repeat('e', 64), '', 100.00, now() + interval '14 days');
 
@@ -116,8 +120,10 @@ update public.clamps set status = 'LOCKED' where id = 'd8100000-0000-4000-8000-0
 
 -- TAMPER_VIBRATION: alert with deployment details, debounced to one per 60 s.
 set local role anon;
-select is((select public.ingest_device_event(b, pg_temp.sig(b, (select secret from secrets where name = 'first'))) -> 'notify' -> 'deployment' ->> 'plate'
-           from (select pg_temp.body('ESP32-DEV-01', 'TAMPER_VIBRATION', 'nonce-0300') as b) x), 'DEV 1234', 'a vibration alert returns the current plate for Telegram');
+select is((select concat_ws('|', d ->> 'plate', d ->> 'parking_no', d ->> 'vehicle_brand', d ->> 'vehicle_model', d ->> 'vehicle_colour', d ->> 'vehicle_details')
+           from (select public.ingest_device_event(b, pg_temp.sig(b, (select secret from secrets where name = 'first'))) -> 'notify' -> 'deployment' as d
+                 from (select pg_temp.body('ESP32-DEV-01', 'TAMPER_VIBRATION', 'nonce-0300') as b) x) y),
+          'DEV 1234|A-07|Perodua|Myvi|Blue|Perodua Myvi, blue', 'a vibration alert returns the current plate and vehicle details (Migration 021) for Telegram');
 select is(pg_temp.send('ESP32-DEV-01', 'TAMPER_VIBRATION', 'nonce-0301', (select secret from secrets where name = 'first')), 'DEDUPED', 'a second vibration within 60 s is deduplicated');
 reset role;
 select is((select count(*)::int from public.tamper_alerts where clamp_id = 'd8100000-0000-4000-8000-000000000001' and alert_type = 'VIBRATION_DETECTED' and source = 'HARDWARE'), 1, 'exactly one vibration alert was stored');
@@ -174,6 +180,106 @@ select is(pg_temp.send('ESP32-DEV-01', 'HEARTBEAT', 'nonce-0700', (select secret
 select is(pg_temp.send('ESP32-DEV-01', 'HEARTBEAT', 'nonce-0701', (select secret from secrets where name = 'second')), 'ACCEPTED', 'the new secret works');
 reset role;
 select is((select count(*)::int from public.activity_logs where action = 'DEVICE_SECRET_ROTATED'), 1, 'the rotation is audited');
+
+-- Migration 023: only a live deployment is current; a released clamp has none.
+-- pg_temp.event returns the whole ingest result; results keeps it for several checks.
+create function pg_temp.event(device text, event text, nonce text, secret text) returns jsonb language sql as
+  $$ select public.ingest_device_event(pg_temp.body(device, event, nonce), pg_temp.sig(pg_temp.body(device, event, nonce), secret)) $$;
+grant execute on all functions in schema pg_temp to public;
+create temporary table results (name text primary key, r jsonb);
+grant select, insert on results to public;
+-- All statements share one transaction (one now()): debounce windows are reopened by
+-- moving earlier alerts / requests back 61 s instead of waiting.
+
+-- Paid, removal pending: still the paid vehicle.
+update public.tamper_alerts set detected_at = detected_at - interval '61 seconds' where clamp_id = 'd8100000-0000-4000-8000-000000000001';
+set local role anon;
+insert into results values ('paid_vibration', pg_temp.event('ESP32-DEV-01', 'TAMPER_VIBRATION', 'nonce-0800', (select secret from secrets where name = 'second')));
+reset role;
+select is((select concat_ws('|', r -> 'notify' -> 'deployment' ->> 'plate', r -> 'notify' -> 'deployment' ->> 'payment_status') from results where name = 'paid_vibration'),
+          'DEV 1234|PAID', 'a paid, removal-pending clamp still reports its paid vehicle');
+
+-- Released, then returned to service: no current deployment.
+update public.clamps set status = 'RELEASED', released_at = now() where id = 'd8100000-0000-4000-8000-000000000001';
+update public.clamps set status = 'AVAILABLE', released_at = null, released_by = null where id = 'd8100000-0000-4000-8000-000000000001';
+select ok(clampease_private.current_deployment_summary('d8100000-0000-4000-8000-000000000001') is null,
+          'after release and return to AVAILABLE the clamp has no current deployment');
+update public.tamper_alerts set detected_at = detected_at - interval '61 seconds' where clamp_id = 'd8100000-0000-4000-8000-000000000001';
+update public.assistance_requests set requested_at = requested_at - interval '61 seconds' where clamp_id = 'd8100000-0000-4000-8000-000000000001';
+set local role anon;
+insert into results values ('released_vibration', pg_temp.event('ESP32-DEV-01', 'TAMPER_VIBRATION', 'nonce-0801', (select secret from secrets where name = 'second')));
+insert into results values ('released_assist', pg_temp.event('ESP32-DEV-01', 'ASSIST', 'nonce-0802', (select secret from secrets where name = 'second')));
+reset role;
+select is((select concat_ws('|', r ->> 'status', r -> 'notify' ->> 'kind', r -> 'notify' ->> 'clamp_status') from results where name = 'released_vibration'),
+          'ACCEPTED|VIBRATION_DETECTED|AVAILABLE', 'a vibration on the released clamp is still accepted and notified');
+select ok((select r -> 'notify' ->> 'deployment' is null from results where name = 'released_vibration'),
+          'VIBRATION_DETECTED on a released clamp carries no deployment');
+select is((select position('DEV 1234' in r::text) from results where name = 'released_vibration'), 0,
+          'the old plate appears nowhere in the vibration notification');
+select is((select concat_ws('|', r ->> 'status', r -> 'notify' ->> 'kind') from results where name = 'released_assist'),
+          'ACCEPTED|ASSIST', 'ASSIST on the released clamp is still accepted and notified');
+select ok((select r -> 'notify' ->> 'deployment' is null and position('DEV 1234' in r::text) = 0 from results where name = 'released_assist'),
+          'ASSIST on a released clamp carries no deployment and never the old plate');
+select is((select count(*)::int from public.assistance_requests where clamp_id = 'd8100000-0000-4000-8000-000000000001' and vehicle_record_id is null), 1,
+          'the ASSIST request on the released clamp is not linked to the old vehicle');
+
+-- The Telegram setting is carried on every notification.
+select is((select (r -> 'notify' ->> 'telegram_enabled')::boolean from results where name = 'released_assist'), true,
+          'telegram_enabled is true while Telegram notifications are on');
+update public.system_settings set telegram_notifications_enabled = false where id = 1;
+update public.assistance_requests set requested_at = requested_at - interval '61 seconds' where clamp_id = 'd8100000-0000-4000-8000-000000000001';
+set local role anon;
+insert into results values ('assist_telegram_off', pg_temp.event('ESP32-DEV-01', 'ASSIST', 'nonce-0803', (select secret from secrets where name = 'second')));
+reset role;
+select is((select concat_ws('|', r ->> 'status', r -> 'notify' ->> 'telegram_enabled') from results where name = 'assist_telegram_off'),
+          'ACCEPTED|false', 'with Telegram turned off the event is accepted and telegram_enabled is false');
+select is((select count(*)::int from public.assistance_requests where clamp_id = 'd8100000-0000-4000-8000-000000000001' and vehicle_record_id is null), 2,
+          'with Telegram turned off the assistance request is still recorded');
+update public.system_settings set telegram_notifications_enabled = true where id = 1;
+
+-- Redeployment: the new vehicle, never the old one.
+insert into public.vehicle_records (id, clamp_id, vehicle_registration, vehicle_registration_normalized, vehicle_details, fine_description, fine_amount, deployment_date, officer_id,
+  parking_no, vehicle_brand, vehicle_model, vehicle_colour, created_at)
+values ('d8200000-0000-4000-8000-000000000002', 'd8100000-0000-4000-8000-000000000001', 'NEW 5678', 'NEW5678', 'Proton Saga, white', 'Parking in a no-parking zone', 100.00, current_date, 'd8000000-0000-4000-8000-000000000002',
+  'B-12', 'Proton', 'Saga', 'White', now() + interval '1 second');
+insert into public.payments (clamp_id, vehicle_record_id, payment_reference, session_token_hash, token_ciphertext, amount, expires_at)
+values ('d8100000-0000-4000-8000-000000000001', 'd8200000-0000-4000-8000-000000000002', 'DEV-PAY-2', repeat('d', 64), '', 100.00, now() + interval '14 days');
+select is(clampease_private.current_deployment_summary('d8100000-0000-4000-8000-000000000001') ->> 'vehicle_record_id', 'd8200000-0000-4000-8000-000000000002',
+          'after redeployment the newest vehicle record is current');
+update public.tamper_alerts set detected_at = detected_at - interval '61 seconds' where clamp_id = 'd8100000-0000-4000-8000-000000000001';
+update public.assistance_requests set requested_at = requested_at - interval '61 seconds' where clamp_id = 'd8100000-0000-4000-8000-000000000001';
+set local role anon;
+insert into results values ('redeployed_vibration', pg_temp.event('ESP32-DEV-01', 'TAMPER_VIBRATION', 'nonce-0804', (select secret from secrets where name = 'second')));
+insert into results values ('redeployed_assist', pg_temp.event('ESP32-DEV-01', 'ASSIST', 'nonce-0805', (select secret from secrets where name = 'second')));
+reset role;
+select is((select concat_ws('|', d ->> 'plate', d ->> 'parking_no', d ->> 'vehicle_brand', d ->> 'vehicle_model', d ->> 'vehicle_colour', d ->> 'payment_status')
+           from (select r -> 'notify' -> 'deployment' as d from results where name = 'redeployed_vibration') x),
+          'NEW 5678|B-12|Proton|Saga|White|PENDING', 'an AVAILABLE clamp with a new unpaid deployment reports the new vehicle');
+select is((select position('DEV 1234' in r::text) from results where name = 'redeployed_vibration'), 0,
+          'after redeployment the old plate appears nowhere in the notification');
+select is((select (r -> 'notify' ->> 'telegram_enabled')::boolean from results where name = 'redeployed_vibration'), true,
+          'telegram_enabled is true again once notifications are turned back on');
+select is((select r -> 'notify' -> 'deployment' ->> 'plate' from results where name = 'redeployed_assist'), 'NEW 5678',
+          'ASSIST after redeployment reports the new vehicle');
+select is((select count(*)::int from public.assistance_requests where vehicle_record_id = 'd8200000-0000-4000-8000-000000000002'), 1,
+          'the ASSIST request after redeployment is linked to the new vehicle');
+
+-- Only the newest record counts; a live pair is required.
+update public.payments set payment_status = 'EXPIRED' where vehicle_record_id = 'd8200000-0000-4000-8000-000000000002';
+select ok(clampease_private.current_deployment_summary('d8100000-0000-4000-8000-000000000001') is null,
+          'when the newest deployment is not live, no older record is returned instead');
+update public.payments set payment_status = 'PENDING' where vehicle_record_id = 'd8200000-0000-4000-8000-000000000002';
+update public.clamps set status = 'LOCKED' where id = 'd8100000-0000-4000-8000-000000000001';
+select is(clampease_private.current_deployment_summary('d8100000-0000-4000-8000-000000000001') ->> 'plate', 'NEW 5678',
+          'a LOCKED clamp with an unpaid deployment reports that vehicle');
+
+-- Definition and privileges (Migration 023).
+select is((select count(*)::int from pg_proc where oid = 'clampease_private.current_deployment_summary(uuid)'::regprocedure
+           and not prosecdef and provolatile = 's' and proconfig = array['search_path=""']), 1,
+          'current_deployment_summary is STABLE, not SECURITY DEFINER, with an empty search_path');
+select is((select count(*)::int from unnest(array['public', 'anon', 'authenticated', 'service_role']) as r(role_name)
+           where has_function_privilege(r.role_name, 'clampease_private.current_deployment_summary(uuid)', 'EXECUTE')), 0,
+          'no client role can call current_deployment_summary');
 
 select * from finish();
 rollback;

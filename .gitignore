@@ -7,6 +7,19 @@ dist
 .env.local
 .env.*.local
 data/*.json
+# Local demo database backups (contain password hashes)
+data/*.bak*
+data/*.json.*
+# The whole local data folder stays on this machine (store, backups, snapshots)
+data/
+# Database backups and dumps anywhere in the repo (never commit; keep them outside)
+*.bak
+*.bak-*
+*.dump
+*.sql.gz
+backups/
+# Debug logs
+*.log
 *.tsbuildinfo
 .DS_Store
 Thumbs.db

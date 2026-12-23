@@ -3,7 +3,7 @@ begin;
 create schema if not exists extensions;
 create extension if not exists pgtap with schema extensions;
 
-select plan(138);
+select plan(158);
 
 select results_eq(
   $$
@@ -189,8 +189,8 @@ select is((
 select is(has_function_privilege('anon', 'public.payment_payer_details(uuid)', 'EXECUTE'), false, 'anon cannot execute audited payer-details RPC');
 select is((
   select count(*)::integer from (values
-    ('public.deploy_clamp(uuid,uuid,text,text,date)', true, false),
-    ('public.update_deployment_details(uuid,uuid,text,text,date)', true, false),
+    ('public.deploy_clamp(uuid,uuid,text,text,date,text,text,text,text)', true, false),
+    ('public.update_deployment_details(uuid,uuid,text,text,date,text,text,text,text)', true, false),
     ('public.rotate_clamp_qr(uuid,text,text)', true, false),
     ('public.acknowledge_tamper_alert(uuid)', true, false),
     ('public.admin_clamp_qr_ciphertext(uuid)', true, false),
@@ -209,8 +209,8 @@ select is((
   select count(*)::integer from pg_catalog.pg_proc p
   cross join lateral pg_catalog.aclexplode(coalesce(p.proacl, pg_catalog.acldefault('f', p.proowner))) a
   where p.oid in (
-    'public.deploy_clamp(uuid,uuid,text,text,date)'::regprocedure,
-    'public.update_deployment_details(uuid,uuid,text,text,date)'::regprocedure,
+    'public.deploy_clamp(uuid,uuid,text,text,date,text,text,text,text)'::regprocedure,
+    'public.update_deployment_details(uuid,uuid,text,text,date,text,text,text,text)'::regprocedure,
     'public.rotate_clamp_qr(uuid,text,text)'::regprocedure,
     'public.acknowledge_tamper_alert(uuid)'::regprocedure,
     'public.settle_simulated_payment_dev_only(text,text,text,text,text,text,text,text)'::regprocedure,
@@ -372,15 +372,88 @@ select lives_ok($$select public.deploy_clamp(
 select is((select status from public.clamps where clamp_code='RPC-TST-01'), 'AVAILABLE', 'new deployment remains AVAILABLE until physical LOCK is confirmed');
 select lives_ok($$select public.confirm_physical_lock((select id from public.clamps where clamp_code='RPC-TST-01'))$$, 'OFFICER can record physical LOCK for the new deployment');
 select lives_ok($$select public.update_deployment_details(
-  (select id from public.clamps where clamp_code='RPC-TST-01'), (select id from public.fine_types where code='NO-COUPON'),
+  (select id from public.clamps where clamp_code='RPC-TST-01'), (select id from public.fine_types where code='RESERVED-BAY'),
   'ZX 9877', 'Edited test vehicle', current_date
 )$$, 'OFFICER can edit an unpaid deployment');
 select is((select vehicle_registration from public.vehicle_records vr join public.clamps c on c.id=vr.clamp_id where c.clamp_code='RPC-TST-01'),
   'ZX 9877', 'deployment edit updates the registered plate');
 select is((select count(*)::integer from public.vehicle_records vr join public.payments p on p.vehicle_record_id=vr.id
-  join public.clamps c on c.id=vr.clamp_id where c.clamp_code='RPC-TST-01' and vr.fine_amount=p.amount and p.amount=30.00),
+  join public.clamps c on c.id=vr.clamp_id where c.clamp_code='RPC-TST-01' and vr.fine_amount=p.amount and p.amount=80.00),
   1, 'edited fine and payment amounts remain identical');
+select is((select count(*)::integer from public.fine_types where code='NO-COUPON'), 0,
+  'OFFICER no longer sees the retired NO-COUPON fine type (Migration 020)');
+-- Migration 021: structured vehicle details (NULL keeps, '' clears).
+select lives_ok($$select public.update_deployment_details(
+  (select id from public.clamps where clamp_code='RPC-TST-01'), (select id from public.fine_types where code='RESERVED-BAY'),
+  'ZX 9877', 'Edited test vehicle', current_date, ' b-12 ', 'Proton', 'Saga', 'Red'
+)$$, 'OFFICER can save parking no., brand, model and colour');
+select is((select concat_ws('|', coalesce(vr.parking_no, '-'), vr.vehicle_brand, vr.vehicle_model, vr.vehicle_colour) from public.vehicle_records vr
+  join public.clamps c on c.id=vr.clamp_id where c.clamp_code='RPC-TST-01'), 'B-12|Proton|Saga|Red', 'vehicle fields are stored trimmed, parking no. upper-cased');
+select lives_ok($$select public.update_deployment_details(
+  (select id from public.clamps where clamp_code='RPC-TST-01'), (select id from public.fine_types where code='RESERVED-BAY'),
+  'ZX 9877', 'Edited test vehicle', current_date
+)$$, 'a five-argument edit (pre-Migration 021 caller) still works');
+select is((select concat_ws('|', coalesce(vr.parking_no, '-'), vr.vehicle_brand, vr.vehicle_model, vr.vehicle_colour) from public.vehicle_records vr
+  join public.clamps c on c.id=vr.clamp_id where c.clamp_code='RPC-TST-01'), 'B-12|Proton|Saga|Red', 'omitted vehicle fields keep their stored values');
+select lives_ok($$select public.update_deployment_details(
+  (select id from public.clamps where clamp_code='RPC-TST-01'), (select id from public.fine_types where code='RESERVED-BAY'),
+  'ZX 9877', 'Edited test vehicle', current_date, '', null, null, null
+)$$, 'an empty parking no. is accepted');
+select is((select concat_ws('|', coalesce(vr.parking_no, '-'), vr.vehicle_brand, vr.vehicle_model, vr.vehicle_colour) from public.vehicle_records vr
+  join public.clamps c on c.id=vr.clamp_id where c.clamp_code='RPC-TST-01'), '-|Proton|Saga|Red', 'an empty string clears only that field');
+select throws_ok($$select public.update_deployment_details(
+  (select id from public.clamps where clamp_code='RPC-TST-01'), (select id from public.fine_types where code='RESERVED-BAY'),
+  'ZX 9877', 'Edited test vehicle', current_date, null, repeat('x', 41), null, null
+)$$, '22023', 'Deployment details are invalid', 'an over-long vehicle brand is rejected');
+-- Control characters are rejected at the RPC boundary with 22023 (not a CHECK violation).
+select throws_ok($$select public.update_deployment_details(
+  (select id from public.clamps where clamp_code='RPC-TST-01'), (select id from public.fine_types where code='RESERVED-BAY'),
+  'ZX 9877', 'Edited test vehicle', current_date, null, E'Pro\tton', null, null
+)$$, '22023', 'Deployment details are invalid', 'update_deployment_details rejects a control character in the brand');
+select throws_ok($$select public.update_deployment_details(
+  (select id from public.clamps where clamp_code='RPC-TST-01'), (select id from public.fine_types where code='RESERVED-BAY'),
+  'ZX 9877', 'Edited test vehicle', current_date, E'B-12\n', null, null, null
+)$$, '22023', 'Deployment details are invalid', 'update_deployment_details rejects a trailing newline in the parking no.');
+select throws_ok($$select public.deploy_clamp(
+  gen_random_uuid(), (select id from public.fine_types where code='OVERSTAY'), 'ZX 1111', 'Test vehicle', current_date,
+  null, 'Perodua', E'My\u0007vi', 'Blue'
+)$$, '22023', 'Deployment details are invalid', 'deploy_clamp (nine arguments) rejects a control character in the model');
+-- PostgREST calls RPCs with named arguments; both the old five-name and the new nine-name forms resolve.
+select lives_ok($$select public.update_deployment_details(
+  p_clamp_id => (select id from public.clamps where clamp_code='RPC-TST-01'),
+  p_fine_type_id => (select id from public.fine_types where code='RESERVED-BAY'),
+  p_registration => 'ZX 9877', p_vehicle_details => 'Edited test vehicle', p_deployment_date => current_date,
+  p_parking_no => 'Ä-1', p_vehicle_brand => 'Citroën', p_vehicle_model => 'Ë-C4 Ñ', p_vehicle_colour => '銀色'
+)$$, 'a named nine-argument call accepts Unicode vehicle names');
+select is((select concat_ws('|', vr.parking_no, vr.vehicle_brand, vr.vehicle_model, vr.vehicle_colour) from public.vehicle_records vr
+  join public.clamps c on c.id=vr.clamp_id where c.clamp_code='RPC-TST-01'), 'Ä-1|Citroën|Ë-C4 Ñ|銀色', 'Unicode vehicle names are stored unchanged');
+select lives_ok($$select public.update_deployment_details(
+  p_clamp_id => (select id from public.clamps where clamp_code='RPC-TST-01'),
+  p_fine_type_id => (select id from public.fine_types where code='RESERVED-BAY'),
+  p_registration => 'ZX 9877', p_vehicle_details => 'Edited test vehicle', p_deployment_date => current_date
+)$$, 'a named five-argument call (pre-Migration 021 client) still resolves');
+select lives_ok($$select public.update_deployment_details(
+  (select id from public.clamps where clamp_code='RPC-TST-01'), (select id from public.fine_types where code='RESERVED-BAY'),
+  'ZX 9877', 'Edited test vehicle', current_date, '', '', '', ''
+)$$, 'empty strings for all four vehicle fields are accepted');
+select is((select concat_ws('|', coalesce(vr.parking_no, '-'), coalesce(vr.vehicle_brand, '-'), coalesce(vr.vehicle_model, '-'), coalesce(vr.vehicle_colour, '-'))
+  from public.vehicle_records vr join public.clamps c on c.id=vr.clamp_id where c.clamp_code='RPC-TST-01'), '-|-|-|-', 'empty strings clear all four fields to NULL');
 reset role;
+select ok(to_regprocedure('public.deploy_clamp(uuid,uuid,text,text,date)') is null
+  and to_regprocedure('public.update_deployment_details(uuid,uuid,text,text,date)') is null,
+  'the five-argument RPC signatures were dropped (no ambiguous overloads)');
+select is((select active from public.fine_types where code='NO-COUPON'), false,
+  'Migration 020 keeps NO-COUPON as an inactive record instead of deleting it');
+select is((select count(*)::integer from public.activity_logs where action = 'FINE_TYPE_DEACTIVATED' and user_id is null and clamp_id is null
+  and description like 'Migration 020 retired fine type NO-COUPON:%'), 1, 'Migration 020 wrote exactly one audit entry for NO-COUPON');
+-- Re-running Migration 020's statement changes nothing and logs nothing.
+with retired as (
+  update public.fine_types set active = false where code = 'NO-COUPON' and active returning code
+)
+insert into public.activity_logs (user_id, clamp_id, action, description)
+select null, null, 'FINE_TYPE_DEACTIVATED', 'Migration 020 retired fine type ' || retired.code || ': re-run' from retired;
+select is((select count(*)::integer from public.activity_logs where action = 'FINE_TYPE_DEACTIVATED' and description like 'Migration 020 retired fine type NO-COUPON:%'),
+  1, 're-running Migration 020 adds no duplicate audit entry');
 select is((select count(*)::integer from public.payments p join public.clamps c on c.id=p.clamp_id where c.clamp_code='RPC-TST-01'
   and p.driver_verified_at is null and p.token_ciphertext = ''), 1, 'deployments carry no usable driver token and a plate edit clears verification');
 set local role authenticated;
@@ -420,13 +493,13 @@ select throws_ok($$select public.settle_simulated_payment_dev_only(
 select is((select count(*)::integer from public.driver_session_context(repeat('g',43),'WRONG')), 0, 'driver context reveals no details for a mismatched registration');
 select is((select count(*)::integer from public.driver_session_context(repeat('g',43),'ZX 9877')), 1, 'driver context requires and accepts the matching registration');
 reset role;
-update public.payments set amount=29.50 where clamp_id=(select id from public.clamps where clamp_code='RPC-TST-01');
+update public.payments set amount=79.50 where clamp_id=(select id from public.clamps where clamp_code='RPC-TST-01');
 set local role anon;
 select throws_ok($$select public.settle_simulated_payment_dev_only(
   repeat('g',43), 'ZX 9877', 'paid', 'Test Driver', '+60123456789', 'driver@example.test', repeat('e',64), 'cipher'
 )$$, '23514', null, 'simulated settlement rejects payment amount differing from the recorded fine');
 reset role;
-update public.payments set amount=30.00 where clamp_id=(select id from public.clamps where clamp_code='RPC-TST-01');
+update public.payments set amount=80.00 where clamp_id=(select id from public.clamps where clamp_code='RPC-TST-01');
 set local role anon;
 select lives_ok($$select public.settle_simulated_payment_dev_only(
   repeat('g',43), 'ZX 9877', 'paid', 'Test Driver', '+60123456789', 'driver@example.test',

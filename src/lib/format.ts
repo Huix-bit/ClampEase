@@ -47,6 +47,31 @@ export function todayInKualaLumpur(now = new Date()) {
   }).format(now);
 }
 
+/** localhost, loopback and private LAN hosts: fine for a laptop demo, never for a hosted QR. */
+function isLocalHost(url: string) {
+  try {
+    const host = new URL(url).hostname;
+    return host === "localhost" || host.endsWith(".local") || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.0\.0\.0$|\[?::1\]?$)/.test(host);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * The public base URL for QR labels, driver links and auth/Stripe redirects.
+ * NEXT_PUBLIC_APP_URL wins when set. On Vercel a localhost or LAN value (copied from
+ * .env.example or a laptop demo) is ignored, and the deployment's own domain is used:
+ * the production domain in Production, the stable branch URL in Preview.
+ */
 export function appUrl() {
-  return (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/$/, "");
+  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/$/, "") || "";
+  const onVercel = Boolean(process.env.VERCEL_ENV);
+  if (configured && !(onVercel && isLocalHost(configured))) return configured;
+  if (onVercel) {
+    const host = process.env.VERCEL_ENV === "production"
+      ? process.env.VERCEL_PROJECT_PRODUCTION_URL
+      : process.env.VERCEL_BRANCH_URL || process.env.VERCEL_URL;
+    if (host) return `https://${host.replace(/^https?:\/\//, "").replace(/\/$/, "")}`;
+  }
+  return configured || "http://localhost:3000";
 }

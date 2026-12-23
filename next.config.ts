@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // `npm run dev:lan` sets this so a phone on the same Wi-Fi may load dev assets.
+  ...(process.env.CLAMPEASE_LAN_HOST ? { allowedDevOrigins: [process.env.CLAMPEASE_LAN_HOST] } : {}),
   // Old admin section URLs after the navigation regroup; query strings are kept.
   async redirects() {
     return [

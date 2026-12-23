@@ -10,18 +10,44 @@ import { todayInKualaLumpur } from "@/lib/format";
 import { dataMode } from "@/lib/db/engine";
 import { callStaffRpc, isMissingSupabaseRpc, isSupabaseDatabaseError } from "@/lib/supabase/rpc";
 import type { ActionState } from "@/lib/types";
+import { cleanVehicleInfo } from "@/lib/vehicle-info";
 
 /**
  * Only the fine type id, vehicle and date are read from the form. The fine
  * description and amount come from fine_types and the responsible officer is the
- * signed-in OFFICER; any such fields a client adds are ignored.
+ * signed-in OFFICER; any such fields a client adds are ignored. Vehicle fields are
+ * validated here for both data modes (the RPCs re-check lengths); an empty
+ * "Vehicle details" is filled with "Brand Model, colour".
  */
 function deploymentFromForm(formData: FormData) {
+  const field = (name: string) => String(formData.get(name) || "");
+  const vehicle = cleanVehicleInfo({
+    parkingNo: field("parkingNo"), vehicleBrand: field("vehicleBrand"), vehicleModel: field("vehicleModel"),
+    vehicleColour: field("vehicleColour"), vehicleDetails: field("vehicleDetails"),
+  });
+  const deploymentDate = field("deploymentDate") || todayInKualaLumpur();
+  // Both data modes; deploy_clamp / update_deployment_details re-check it from Migration 024.
+  // A well-formed ISO date compares correctly as a string.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(deploymentDate) && deploymentDate > todayInKualaLumpur()) {
+    throw new OpError("The deployment date cannot be in the future.");
+  }
   return {
-    fineTypeId: String(formData.get("fineTypeId") || ""),
-    vehicleRegistration: String(formData.get("vehicleRegistration") || ""),
-    vehicleDetails: String(formData.get("vehicleDetails") || ""),
-    deploymentDate: String(formData.get("deploymentDate") || todayInKualaLumpur()),
+    fineTypeId: field("fineTypeId"),
+    vehicleRegistration: field("vehicleRegistration"),
+    vehicleDetails: vehicle.vehicleDetails,
+    parkingNo: vehicle.parkingNo ?? "",
+    vehicleBrand: vehicle.vehicleBrand,
+    vehicleModel: vehicle.vehicleModel,
+    vehicleColour: vehicle.vehicleColour,
+    deploymentDate,
+  };
+}
+
+/** Migration 021 RPC arguments; "" clears the parking no. on an edit. */
+function vehicleRpcArgs(input: ReturnType<typeof deploymentFromForm>) {
+  return {
+    p_parking_no: input.parkingNo, p_vehicle_brand: input.vehicleBrand,
+    p_vehicle_model: input.vehicleModel, p_vehicle_colour: input.vehicleColour,
   };
 }
 
@@ -44,7 +70,7 @@ export async function createDeploymentAction(_previous: ActionState, formData: F
       ? await callStaffRpc<string>("deploy_clamp", {
           p_clamp_id: input.clampId, p_fine_type_id: input.fineTypeId,
           p_registration: input.vehicleRegistration, p_vehicle_details: input.vehicleDetails,
-          p_deployment_date: input.deploymentDate,
+          p_deployment_date: input.deploymentDate, ...vehicleRpcArgs(input),
         }, "write")
       : await commit((db) => deployClamp(db, input, officer.id));
     revalidatePath("/admin/clamps");
@@ -70,7 +96,7 @@ export async function updateDeploymentAction(clampId: string, _previous: ActionS
       await callStaffRpc("update_deployment_details", {
         p_clamp_id: clampId, p_fine_type_id: input.fineTypeId,
         p_registration: input.vehicleRegistration, p_vehicle_details: input.vehicleDetails,
-        p_deployment_date: input.deploymentDate,
+        p_deployment_date: input.deploymentDate, ...vehicleRpcArgs(input),
       }, "write");
     } else await commit((db) => updateDeployment(db, clampId, input, officer.id));
     revalidatePath("/admin/clamps");

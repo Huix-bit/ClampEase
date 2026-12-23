@@ -1,41 +1,58 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Check, ShieldCheck } from "lucide-react";
+import { ArrowLeft, CircleCheck } from "lucide-react";
 import { receiptByToken } from "@/lib/queries";
 import { formatDateTime, formatRM } from "@/lib/format";
+import DriverShell from "@/app/pay/DriverShell";
 import ReceiptActions from "./ReceiptActions";
+
+export const metadata: Metadata = { title: "Payment receipt | ClampEase", robots: { index: false, follow: false } };
 
 export default async function ReceiptPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const receipt = await receiptByToken(token);
   if (!receipt) notFound();
 
-  const details = [
+  const method = receipt.simulated ? "Simulated payment" : receipt.paymentMethodLabel;
+  const details: Array<[string, string]> = [
     ["Receipt reference", receipt.receiptNumber],
+    ["Payment reference", receipt.paymentReference],
     ["Clamp ID", receipt.clampCode],
     ["Vehicle registration", receipt.vehicleRegistration],
     ["Fine description", receipt.fineDescription],
-    ["Payment reference", receipt.paymentReference],
     ["Payment date", formatDateTime(receipt.paidAt)],
-    ["Status", receipt.paymentStatus],
-    ["Payment type", receipt.simulated ? "Simulated payment" : receipt.paymentMethodLabel],
-    ...(receipt.stripeReference ? [["Stripe reference", receipt.stripeReference]] : []),
+    ["Payment type", method],
+    ...(receipt.stripeReference ? [["Stripe reference", receipt.stripeReference] as [string, string]] : []),
   ];
+  const figure = formatRM(receipt.fineAmount).replace(/^RM\s*/, "");
 
   return (
-    <main className="driver-page">
-      <header className="driver-header"><Link className="brand" href="/"><span className="brand-mark"><ShieldCheck size={19} /></span>ClampEase</Link><span>Payment receipt</span></header>
-      <section className="receipt-content">
-        <div className="receipt-title"><span><Check size={18} /></span><div><p className="eyebrow">Payment confirmed</p><h1>Receipt</h1></div></div>
-        {receipt.simulated && <p className="receipt-simulation">SIMULATED PAYMENT · NOT A REAL TRANSACTION</p>}
+    <DriverShell step="receipt" stepsComplete label="Payment receipt">
+      <div className="receipt-hero">
+        <span className="receipt-hero-icon" aria-hidden="true"><CircleCheck size={24} /></span>
+        <div>
+          <p className="eyebrow">Payment receipt</p>
+          <h1>Payment confirmed</h1>
+          <p className="receipt-hero-number">Receipt {receipt.receiptNumber}</p>
+        </div>
+      </div>
+      {receipt.simulated && <p className="receipt-simulation">Simulated payment · not a real transaction</p>}
+      <section className="fine-summary receipt-summary" aria-label="Amount paid">
+        <div className="fine-summary-head">
+          <div>
+            <p className="fine-summary-label">Amount paid</p>
+            <p className="fine-summary-amount"><span className="fine-summary-currency">RM</span> {figure}</p>
+          </div>
+          <span className="fine-badge" data-tone="success">Paid</span>
+        </div>
         <dl className="receipt-details">
           {details.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-          <div className="receipt-amount"><dt>Amount paid</dt><dd>{formatRM(receipt.fineAmount)}</dd></div>
         </dl>
-        <ReceiptActions receipt={receipt} />
-        <p className="receipt-release-note">Payment does not unlock or release the physical clamp. An officer must manually remove it and record the removal.</p>
-        <Link className="back-link" href="/pay/session"><ArrowLeft size={15} /> Back to fine</Link>
       </section>
-    </main>
+      <ReceiptActions receipt={receipt} />
+      <p className="receipt-release-note">Payment does not unlock or release the physical clamp. An officer must manually remove it and record the removal.</p>
+      <Link className="back-link" href="/pay/session"><ArrowLeft size={15} aria-hidden="true" /> Back to my fine</Link>
+    </DriverShell>
   );
 }
